@@ -1,0 +1,18 @@
+# .NET / Visual Studio build artifacts
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.cache
+*.pdb
+
+# DockWindows portable runtime data & local icon cache
+data/
+**/data/
+*.tmp
+*.log
+
+# OS metadata
+.DS_Store
+Thumbs.db

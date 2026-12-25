@@ -1,0 +1,26 @@
+<Window x:Class="DockWindows.Views.DockTooltipWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="False"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        Topmost="True"
+        ShowActivated="False"
+        IsHitTestVisible="False"
+        SizeToContent="WidthAndHeight"
+        ResizeMode="NoResize">
+    <Border Background="#CC1A1F2B"
+            BorderBrush="#48FFFFFF"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="10,5">
+        <TextBlock x:Name="LabelText"
+                   FontFamily="{StaticResource AppFont}"
+                   FontSize="12.5"
+                   FontWeight="Medium"
+                   Foreground="#F5FFFFFF"
+                   MaxWidth="260"
+                   TextTrimming="CharacterEllipsis" />
+    </Border>
+</Window>

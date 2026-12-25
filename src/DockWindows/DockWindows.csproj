@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\DockWindows.ico</ApplicationIcon>
+    <RootNamespace>DockWindows</RootNamespace>
+    <AssemblyName>DockWindows</AssemblyName>
+    <Version>1.0.0</Version>
+    <DisableWinFormsImplicitUsings>true</DisableWinFormsImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets\DockWindows.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DockWindows.Tests" />
+  </ItemGroup>
+</Project>

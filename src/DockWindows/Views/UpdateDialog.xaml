@@ -1,0 +1,102 @@
+<Window x:Class="DockWindows.Views.UpdateDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="False"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterScreen"
+        Topmost="True"
+        Width="460"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        PreviewKeyDown="OnPreviewKeyDown">
+    <Border Background="#CC1A202C"
+            BorderBrush="#52FFFFFF"
+            BorderThickness="1"
+            CornerRadius="12"
+            Padding="22,18">
+        <StackPanel>
+            <!-- Header -->
+            <Grid Margin="0,0,0,12" MouseLeftButtonDown="OnHeaderDrag">
+                <StackPanel>
+                    <TextBlock Text="发现 DockWindows 新版本"
+                               FontFamily="{StaticResource AppFont}" FontSize="16" FontWeight="SemiBold"
+                               Foreground="{StaticResource GlassTextPrimary}" />
+                    <TextBlock x:Name="VersionSummaryText"
+                               FontFamily="{StaticResource AppFont}" FontSize="12"
+                               Foreground="#CC93C5FD" Margin="0,3,0,0" />
+                </StackPanel>
+                <Button x:Name="CloseIconButton"
+                        Style="{StaticResource GlassIconCircleButton}"
+                        HorizontalAlignment="Right" VerticalAlignment="Top"
+                        Click="OnLaterClick">
+                    <TextBlock Text="✕" FontSize="12" />
+                </Button>
+            </Grid>
+
+            <!-- Release Info -->
+            <Border Background="#18FFFFFF" BorderBrush="#28FFFFFF" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock x:Name="ReleaseTitleText"
+                               FontFamily="{StaticResource AppFont}" FontSize="13" FontWeight="SemiBold"
+                               Foreground="{StaticResource GlassTextPrimary}"
+                               TextWrapping="Wrap" />
+                    <TextBlock x:Name="ReleaseMetaText"
+                               FontFamily="{StaticResource AppFont}" FontSize="11.5"
+                               Foreground="{StaticResource GlassTextMuted}"
+                               Margin="0,2,0,8" />
+                    <ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto">
+                        <TextBlock x:Name="ReleaseNotesText"
+                                   FontFamily="{StaticResource AppFont}" FontSize="12"
+                                   Foreground="{StaticResource GlassTextSecondary}"
+                                   TextWrapping="Wrap"
+                                   LineHeight="19" />
+                    </ScrollViewer>
+                </StackPanel>
+            </Border>
+
+            <!-- Progress -->
+            <StackPanel x:Name="ProgressPanel" Visibility="Collapsed" Margin="0,0,0,12">
+                <ProgressBar x:Name="DownloadProgressBar"
+                             Height="6"
+                             Minimum="0" Maximum="100" Value="0"
+                             Foreground="#FF60A5FA"
+                             Background="#30FFFFFF"
+                             BorderThickness="0" />
+                <TextBlock x:Name="ProgressStatusText"
+                           FontFamily="{StaticResource AppFont}" FontSize="11.5"
+                           Foreground="{StaticResource GlassTextSecondary}"
+                           Margin="0,6,0,0" />
+            </StackPanel>
+
+            <!-- Status / Error -->
+            <TextBlock x:Name="StatusText"
+                       FontFamily="{StaticResource AppFont}" FontSize="11.5"
+                       Foreground="{StaticResource GlassTextMuted}"
+                       TextWrapping="Wrap"
+                       Margin="0,0,0,12"
+                       Text="更新时会完整保留 data/ 中的配置、分组与缓存图标。" />
+
+            <!-- Footer -->
+            <Grid>
+                <Button x:Name="OpenPageButton"
+                        Content="打开 GitHub 发布页"
+                        Style="{StaticResource GlassPillButton}"
+                        HorizontalAlignment="Left"
+                        Click="OnOpenReleasePageClick" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="LaterButton"
+                            Content="稍后提醒"
+                            Style="{StaticResource GlassPillButton}"
+                            Margin="0,0,8,0"
+                            Click="OnLaterClick" />
+                    <Button x:Name="ActionButton"
+                            Content="立即下载并更新"
+                            Style="{StaticResource GlassPrimaryButton}"
+                            Click="OnActionClick" />
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+    </Border>
+</Window>
