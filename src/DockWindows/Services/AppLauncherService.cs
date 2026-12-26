@@ -21,6 +21,25 @@ public sealed class AppLauncherService
         _tracker = tracker;
     }
 
+    internal static bool IsNeutralForegroundClass(string? className)
+        => !string.IsNullOrEmpty(className)
+           && (string.Equals(className, "Shell_TrayWnd", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(className, "Shell_SecondaryTrayWnd", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(className, "NotifyIconOverflowWindow", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(className, "TopLevelWindowForOverflowXamlIsland", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(className, "TaskListThumbnailWnd", StringComparison.OrdinalIgnoreCase));
+
+    internal static bool ShouldUseZOrderFallback(
+        bool allowToggleMinimize,
+        bool forceNewInstance,
+        bool runAsAdmin,
+        nint foregroundBeforeClick,
+        string? foregroundClassName)
+        => allowToggleMinimize
+           && !forceNewInstance
+           && !runAsAdmin
+           && (foregroundBeforeClick == 0 || IsNeutralForegroundClass(foregroundClassName));
+
     internal static DockClickAction DecideClickAction(
         bool allowToggleMinimize,
         bool forceNewInstance,
@@ -54,13 +73,24 @@ public sealed class AppLauncherService
         // Prefer toggling / bringing running window to front unless Shift / New Instance / Admin was requested
         if (item.Kind is EntryKind.App or EntryKind.UwpApp or EntryKind.SystemEntry)
         {
+            nint candidateFg = foregroundBeforeClick;
+            if (!forceNewInstance && !runAsAdmin)
+            {
+                string? fgClass = candidateFg != 0 ? NativeMethods.GetWindowClassName(candidateFg) : null;
+                if (ShouldUseZOrderFallback(allowToggleMinimize, forceNewInstance, runAsAdmin, candidateFg, fgClass))
+                {
+                    candidateFg = _tracker.FindTopmostNormalWindow();
+                }
+            }
+
+            nint matchedFg = 0;
             bool fgMatches = !forceNewInstance && !runAsAdmin
-                             && foregroundBeforeClick != 0
-                             && _tracker.DoesWindowMatchItem(item, foregroundBeforeClick);
-            bool fgMinimized = fgMatches && NativeMethods.IsIconic(foregroundBeforeClick);
+                             && candidateFg != 0
+                             && _tracker.DoesWindowMatchItem(item, candidateFg, out matchedFg);
+            bool fgMinimized = fgMatches && NativeMethods.IsIconic(matchedFg);
             nint existing = forceNewInstance || runAsAdmin
                 ? 0
-                : (fgMatches ? foregroundBeforeClick : _tracker.FindRunningWindowLive(item));
+                : (fgMatches ? matchedFg : _tracker.FindRunningWindowLive(item));
 
             var action = DecideClickAction(
                 allowToggleMinimize,
@@ -73,7 +103,7 @@ public sealed class AppLauncherService
             switch (action)
             {
                 case DockClickAction.Minimize:
-                    NativeMethods.MinimizeWindow(foregroundBeforeClick);
+                    NativeMethods.MinimizeWindow(matchedFg);
                     return true;
                 case DockClickAction.RestoreAndFocus:
                     NativeMethods.RestoreAndFocusWindow(existing);

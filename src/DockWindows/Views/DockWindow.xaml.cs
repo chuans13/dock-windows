@@ -13,27 +13,124 @@ using DockWindows.Services;
 
 namespace DockWindows.Views;
 
+internal sealed class PopupButtonToggleGuard
+{
+    private bool _armedOnMouseActivate;
+    private bool _suppressCurrentClick;
+
+    public void OnMouseActivate(bool isLeftButtonDown, bool isPopupVisible, bool isCursorOverButton)
+    {
+        if (!isLeftButtonDown)
+        {
+            return;
+        }
+        _armedOnMouseActivate = isPopupVisible && isCursorOverButton;
+    }
+
+    public void OnButtonPreviewMouseLeftButtonDown()
+    {
+        _suppressCurrentClick = _armedOnMouseActivate;
+        _armedOnMouseActivate = false;
+    }
+
+    public bool ConsumeSuppressNextClick()
+    {
+        if (!_suppressCurrentClick)
+        {
+            return false;
+        }
+        _suppressCurrentClick = false;
+        return true;
+    }
+
+    public void ResetPendingClick()
+    {
+        _suppressCurrentClick = false;
+        _armedOnMouseActivate = false;
+    }
+}
+
+internal sealed class ForegroundBeforeClickTracker
+{
+    private nint _foregroundHwnd;
+
+    public void OnMouseActivate(bool isLeftButtonDown, nint currentForegroundRootOwner, bool isOwnWindow)
+    {
+        if (!isLeftButtonDown)
+        {
+            return;
+        }
+        _foregroundHwnd = currentForegroundRootOwner != 0 && !isOwnWindow
+            ? currentForegroundRootOwner
+            : 0;
+    }
+
+    public void OnActivate(bool isActivating, nint previousWindowRootOwner, bool isOwnWindow)
+    {
+        if (!isActivating)
+        {
+            _foregroundHwnd = 0;
+        }
+        else if (previousWindowRootOwner != 0 && !isOwnWindow)
+        {
+            _foregroundHwnd = previousWindowRootOwner;
+        }
+    }
+
+    public nint Consume()
+    {
+        nint hwnd = _foregroundHwnd;
+        _foregroundHwnd = 0;
+        return hwnd;
+    }
+
+    public void Clear() => _foregroundHwnd = 0;
+}
+
 public partial class DockWindow : Window, INotifyPropertyChanged
 {
     private const string InternalDragFormat = "DockWindows.InternalItemId";
 
+    private static readonly Brush EdgeLineHorizontalBrush = CreateEdgeLineBrush(horizontal: true);
+    private static readonly Brush EdgeLineVerticalBrush = CreateEdgeLineBrush(horizontal: false);
+
+    private static Brush CreateEdgeLineBrush(bool horizontal)
+    {
+        var brush = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = horizontal ? new Point(1, 0) : new Point(0, 1)
+        };
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(40, 255, 255, 255), 0.0));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(190, 255, 255, 255), 0.18));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(225, 255, 255, 255), 0.5));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(190, 255, 255, 255), 0.82));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(40, 255, 255, 255), 1.0));
+        brush.Freeze();
+        return brush;
+    }
+
     private readonly DockTooltipWindow _tooltip;
     private readonly FolderPopupWindow _folderPopup;
     private readonly SystemHubPopupWindow _systemHubPopup;
+    private readonly PopupButtonToggleGuard _systemHubToggleGuard = new();
     private AppSettings _settings;
     private Point _dragStartPoint;
     private DockItem? _dragCandidate;
     private bool _isDraggingInternal;
     private bool _isContextMenuOpen;
     private bool _isLogicallyVisible = true;
-    private bool _areDesktopIconsHidden;
     private Rect _lastDockBoundsPx = Rect.Empty;
+    private Rect _lastRestingDockBoundsPx = Rect.Empty;
+    private int _liveTaskbarInsetPx;
     private Func<nint, bool>? _isOwnWindowPredicate;
     private HwndSource? _hwndSource;
-    private nint _foregroundBeforeClick;
+    private readonly ForegroundBeforeClickTracker _foregroundBeforeClickTracker = new();
     private bool? _lastIsVertical;
     private GlassBackdropStyle? _lastBackdropStyle;
+    private DockShapeStyle? _lastDockShape;
     private double _lastDockOpacity = -1;
+    private readonly List<(double Start, double End)> _dropSpansBuffer = new(24);
 
     public ObservableCollection<DockItem> PinnedItems { get; } = [];
     public double IconSize => _settings.ComputedDockIconSize;
@@ -62,27 +159,13 @@ public partial class DockWindow : Window, INotifyPropertyChanged
         }
     }
 
-    public bool AreDesktopIconsHidden
-    {
-        get => _areDesktopIconsHidden;
-        private set
-        {
-            if (_areDesktopIconsHidden != value)
-            {
-                _areDesktopIconsHidden = value;
-                OnPropertyChanged();
-            }
-        }
-    }
-
     public event PropertyChangedEventHandler? PropertyChanged;
-    public event Action? DesktopIconsToggleRequested;
     public event Action? LaunchpadRequested;
     public event Action? SettingsRequested;
     public event Action<DockItem, bool, bool, bool, nint>? LaunchItemRequested;
     public event Action<DockItem>? UnpinRequested;
     public event Action<DockItem>? EditItemRequested;
-    public event Action<string[]>? ExternalFilesDropped;
+    public event Action<string[], int?>? ExternalFilesDropped;
     public event Action<List<string>>? ReorderCompleted;
     public event Action<bool>? BusyStateChanged;
 
@@ -96,7 +179,6 @@ public partial class DockWindow : Window, INotifyPropertyChanged
         _tooltip = tooltip;
         _folderPopup = folderPopup;
         _systemHubPopup = systemHubPopup;
-        _areDesktopIconsHidden = settings.HideDesktopIcons;
 
         _folderPopup.PopupOpenChanged += _ => NotifyBusyState();
         _systemHubPopup.PopupOpenChanged += _ => NotifyBusyState();
@@ -105,13 +187,16 @@ public partial class DockWindow : Window, INotifyPropertyChanged
         DataContext = this;
         PinnedItemsControl.ItemsSource = PinnedItems;
 
+        bool useNativeBackdrop = DwmGlassHelper.UsesNativeDwmBackdrop(settings.DockShape);
         DwmGlassHelper.ApplyWin11Glass(
             this,
             settings.BackdropStyle,
             settings.DockOpacity,
             isToolWindow: true,
             noActivate: false,
-            borderColorBgr: NativeMethods.DWMWA_COLOR_NONE);
+            borderColorBgr: NativeMethods.DWMWA_COLOR_NONE,
+            roundCorners: useNativeBackdrop,
+            applyInitialAccent: useNativeBackdrop);
 
         SizeChanged += (_, _) => Reposition();
         Loaded += (_, _) =>
@@ -146,29 +231,55 @@ public partial class DockWindow : Window, INotifyPropertyChanged
     {
         if (msg == NativeMethods.WM_MOUSEACTIVATE)
         {
+            int mouseMsg = (int)(((long)lParam >> 16) & 0xFFFF);
+            bool isLeftDown = mouseMsg is NativeMethods.WM_LBUTTONDOWN or NativeMethods.WM_LBUTTONDBLCLK;
+            _systemHubToggleGuard.OnMouseActivate(isLeftDown, _systemHubPopup.IsVisible, IsCursorOverElement(SystemHubButton));
+
             nint fg = NativeMethods.GetForegroundWindow();
-            if (fg != 0 && !IsOwnWindow(fg))
-            {
-                _foregroundBeforeClick = GetRootOrSelf(fg);
-            }
-            else if (fg == 0)
-            {
-                _foregroundBeforeClick = 0;
-            }
+            nint fgRoot = NativeMethods.GetRootOwnerOrSelf(fg);
+            _foregroundBeforeClickTracker.OnMouseActivate(isLeftDown, fgRoot, IsOwnWindow(fgRoot));
         }
         else if (msg == NativeMethods.WM_ACTIVATE)
         {
             int state = (int)(wParam & 0xFFFF);
             if (state == 0)
             {
-                _foregroundBeforeClick = 0;
+                _foregroundBeforeClickTracker.OnActivate(isActivating: false, previousWindowRootOwner: 0, isOwnWindow: false);
             }
-            else if (lParam != 0 && !IsOwnWindow(lParam))
+            else
             {
-                _foregroundBeforeClick = GetRootOrSelf(lParam);
+                nint prevRoot = NativeMethods.GetRootOwnerOrSelf(lParam);
+                _foregroundBeforeClickTracker.OnActivate(isActivating: true, prevRoot, IsOwnWindow(prevRoot));
             }
         }
+        else if (msg == NativeMethods.WM_DISPLAYCHANGE
+                 || (msg == NativeMethods.WM_SETTINGCHANGE && (wParam == NativeMethods.SPI_SETWORKAREA || wParam == 0)))
+        {
+            MonitorHelper.InvalidateCache();
+            Dispatcher.BeginInvoke(Reposition, System.Windows.Threading.DispatcherPriority.Background);
+        }
         return 0;
+    }
+
+    private bool IsCursorOverElement(FrameworkElement element)
+    {
+        if (!element.IsVisible || element.ActualWidth <= 0 || element.ActualHeight <= 0)
+        {
+            return false;
+        }
+        if (!NativeMethods.GetCursorPos(out var pt))
+        {
+            return false;
+        }
+        try
+        {
+            Point local = element.PointFromScreen(new Point(pt.X, pt.Y));
+            return local.X >= 0 && local.X <= element.ActualWidth && local.Y >= 0 && local.Y <= element.ActualHeight;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private bool IsOwnWindow(nint hWnd)
@@ -177,19 +288,8 @@ public partial class DockWindow : Window, INotifyPropertyChanged
         {
             return false;
         }
-        nint root = GetRootOrSelf(hWnd);
+        nint root = NativeMethods.GetRootOwnerOrSelf(hWnd);
         return root == Handle || (_isOwnWindowPredicate?.Invoke(root) == true);
-    }
-
-    private static nint GetRootOrSelf(nint hWnd)
-    {
-        nint root = NativeMethods.GetAncestor(hWnd, NativeMethods.GA_ROOT);
-        return root != 0 ? root : hWnd;
-    }
-
-    public void UpdateDesktopIconsHiddenState(bool hidden)
-    {
-        AreDesktopIconsHidden = hidden;
     }
 
     public Rect GetDockBoundsPx()
@@ -199,6 +299,31 @@ public partial class DockWindow : Window, INotifyPropertyChanged
             return _lastDockBoundsPx;
         }
         return ComputeExpectedDockBoundsPx();
+    }
+
+    public Rect GetRestingDockBoundsPx()
+    {
+        if (!_lastRestingDockBoundsPx.IsEmpty)
+        {
+            return _lastRestingDockBoundsPx;
+        }
+        return ComputeExpectedDockBoundsPx(0);
+    }
+
+    public void SetLiveTaskbarInsetPx(int insetPx)
+    {
+        insetPx = Math.Max(0, insetPx);
+        if (_liveTaskbarInsetPx == insetPx)
+        {
+            return;
+        }
+        _liveTaskbarInsetPx = insetPx;
+        _tooltip.HideTooltip();
+        Reposition();
+        if (IsVisible)
+        {
+            NativeMethods.EnsureTopmostNoActivate(Handle);
+        }
     }
 
     public void UpdateItems(IEnumerable<DockItem> items)
@@ -217,14 +342,16 @@ public partial class DockWindow : Window, INotifyPropertyChanged
     public void ApplySettings(AppSettings settings)
     {
         _settings = settings;
-        AreDesktopIconsHidden = settings.HideDesktopIcons;
 
-        DockRootBorder.Background = DwmGlassHelper.CreateOverlayBrush(settings.BackdropStyle, settings.DockOpacity);
-        if (_lastBackdropStyle != settings.BackdropStyle || Math.Abs(_lastDockOpacity - settings.DockOpacity) > 0.0001)
+        DockRootBorder.Background = DwmGlassHelper.CreateDockOverlayBrush(settings.BackdropStyle, settings.DockShape, settings.DockOpacity);
+        if (_lastBackdropStyle != settings.BackdropStyle
+            || _lastDockShape != settings.DockShape
+            || Math.Abs(_lastDockOpacity - settings.DockOpacity) > 0.0001)
         {
             _lastBackdropStyle = settings.BackdropStyle;
+            _lastDockShape = settings.DockShape;
             _lastDockOpacity = settings.DockOpacity;
-            DwmGlassHelper.UpdateGlassBackdrop(this, settings.BackdropStyle, settings.DockOpacity);
+            DwmGlassHelper.UpdateDockWindowBackdrop(this, settings.BackdropStyle, settings.DockShape, settings.DockOpacity);
         }
 
         bool isVertical = settings.DockEdge is DockEdge.Left or DockEdge.Right;
@@ -233,8 +360,21 @@ public partial class DockWindow : Window, INotifyPropertyChanged
 
         var metrics = settings.LayoutMetrics;
         double thickness = DockThickness;
-        double padEnd = metrics.EndPadding;
+        double padEnd = settings.DockShape == DockShapeStyle.Capsule
+            ? Math.Max(metrics.EndPadding, Math.Round(thickness * 0.30))
+            : metrics.EndPadding;
         double divGap = metrics.DividerMargin;
+
+        bool isBottomLine = settings.DockShape == DockShapeStyle.BottomLine;
+        DockRootBorder.BorderThickness = isBottomLine ? new Thickness(0) : new Thickness(1);
+        DockRootBorder.CornerRadius = settings.DockShape switch
+        {
+            DockShapeStyle.Capsule => new CornerRadius(Math.Round(thickness / 2.0)),
+            DockShapeStyle.BottomLine => new CornerRadius(0),
+            _ => new CornerRadius(DwmGlassHelper.IsWindows11OrGreater ? 10 : 0)
+        };
+        HandleBar.Visibility = isBottomLine ? Visibility.Collapsed : Visibility.Visible;
+        EdgeLineBar.Visibility = isBottomLine ? Visibility.Visible : Visibility.Collapsed;
 
         if (isVertical)
         {
@@ -266,6 +406,13 @@ public partial class DockWindow : Window, INotifyPropertyChanged
             HandleBar.HorizontalAlignment = settings.DockEdge == DockEdge.Left ? HorizontalAlignment.Right : HorizontalAlignment.Left;
             HandleBar.VerticalAlignment = VerticalAlignment.Center;
             HandleBar.Margin = settings.DockEdge == DockEdge.Left ? new Thickness(0, 0, 3, 0) : new Thickness(3, 0, 0, 0);
+
+            EdgeLineBar.Width = 3.5;
+            EdgeLineBar.Height = double.NaN;
+            EdgeLineBar.HorizontalAlignment = settings.DockEdge == DockEdge.Left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+            EdgeLineBar.VerticalAlignment = VerticalAlignment.Stretch;
+            EdgeLineBar.Margin = settings.DockEdge == DockEdge.Left ? new Thickness(2, 10, 0, 10) : new Thickness(0, 10, 2, 10);
+            EdgeLineBar.Background = EdgeLineVerticalBrush;
         }
         else
         {
@@ -297,6 +444,13 @@ public partial class DockWindow : Window, INotifyPropertyChanged
             HandleBar.HorizontalAlignment = HorizontalAlignment.Center;
             HandleBar.VerticalAlignment = settings.DockEdge == DockEdge.Top ? VerticalAlignment.Bottom : VerticalAlignment.Top;
             HandleBar.Margin = settings.DockEdge == DockEdge.Top ? new Thickness(0, 0, 0, 3) : new Thickness(0, 3, 0, 0);
+
+            EdgeLineBar.Width = double.NaN;
+            EdgeLineBar.Height = 3.5;
+            EdgeLineBar.HorizontalAlignment = HorizontalAlignment.Stretch;
+            EdgeLineBar.VerticalAlignment = settings.DockEdge == DockEdge.Top ? VerticalAlignment.Top : VerticalAlignment.Bottom;
+            EdgeLineBar.Margin = settings.DockEdge == DockEdge.Top ? new Thickness(10, 2, 10, 0) : new Thickness(10, 0, 10, 2);
+            EdgeLineBar.Background = EdgeLineHorizontalBrush;
         }
 
         if (_lastIsVertical != isVertical)
@@ -323,10 +477,13 @@ public partial class DockWindow : Window, INotifyPropertyChanged
     {
         var monitor = MonitorHelper.GetTargetMonitor(_settings.MonitorDeviceName);
         var (scaleX, scaleY) = MonitorHelper.GetDpiScale(this);
-        var workDip = MonitorHelper.ToDipRect(monitor.WorkingAreaPx, scaleX, scaleY);
+        var restingWorkDip = MonitorHelper.ToDipRect(monitor.WorkingAreaPx, scaleX, scaleY);
+        var effectiveWorkPx = MonitorHelper.ApplyTaskbarAvoidance(
+            monitor.BoundsPx, monitor.WorkingAreaPx, _settings.DockEdge, _liveTaskbarInsetPx);
+        var workDip = MonitorHelper.ToDipRect(effectiveWorkPx, scaleX, scaleY);
 
-        MaxWidth = Math.Max(260, workDip.Width - 24);
-        MaxHeight = Math.Max(220, workDip.Height - 24);
+        MaxWidth = Math.Max(260, restingWorkDip.Width - 24);
+        MaxHeight = Math.Max(220, restingWorkDip.Height - 24);
         UpdateLayout();
 
         double w = ActualWidth > 0 ? ActualWidth : DesiredSize.Width;
@@ -335,6 +492,9 @@ public partial class DockWindow : Window, INotifyPropertyChanged
         {
             return;
         }
+
+        var restingPos = MonitorHelper.ComputeDockPlacement(restingWorkDip, new Size(w, h), _settings.DockEdge, _settings.EdgeMarginPx);
+        _lastRestingDockBoundsPx = new Rect(restingPos.X * scaleX, restingPos.Y * scaleY, w * scaleX, h * scaleY);
 
         var pos = MonitorHelper.ComputeDockPlacement(workDip, new Size(w, h), _settings.DockEdge, _settings.EdgeMarginPx);
         Left = pos.X;
@@ -358,8 +518,9 @@ public partial class DockWindow : Window, INotifyPropertyChanged
             {
                 Show();
             }
-            DwmGlassHelper.UpdateGlassBackdrop(this, _settings.BackdropStyle, _settings.DockOpacity);
+            DwmGlassHelper.UpdateDockWindowBackdrop(this, _settings.BackdropStyle, _settings.DockShape, _settings.DockOpacity);
             Reposition();
+            NativeMethods.EnsureTopmostNoActivate(Handle);
             var fadeIn = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160))
             {
                 EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
@@ -405,30 +566,18 @@ public partial class DockWindow : Window, INotifyPropertyChanged
         e.Handled = true;
     }
 
-    private Rect ComputeExpectedDockBoundsPx()
+    private Rect ComputeExpectedDockBoundsPx(int? insetOverridePx = null)
     {
         var monitor = MonitorHelper.GetTargetMonitor(_settings.MonitorDeviceName);
         var (scaleX, scaleY) = MonitorHelper.GetDpiScale(this);
-        var workDip = MonitorHelper.ToDipRect(monitor.WorkingAreaPx, scaleX, scaleY);
+        int inset = insetOverridePx ?? _liveTaskbarInsetPx;
+        var effectiveWorkPx = MonitorHelper.ApplyTaskbarAvoidance(
+            monitor.BoundsPx, monitor.WorkingAreaPx, _settings.DockEdge, inset);
+        var workDip = MonitorHelper.ToDipRect(effectiveWorkPx, scaleX, scaleY);
         double w = ActualWidth > 0 ? ActualWidth : 280;
         double h = ActualHeight > 0 ? ActualHeight : 64;
         var pos = MonitorHelper.ComputeDockPlacement(workDip, new Size(w, h), _settings.DockEdge, _settings.EdgeMarginPx);
         return new Rect(pos.X * scaleX, pos.Y * scaleY, w * scaleX, h * scaleY);
-    }
-
-    private void OnDesktopIconsToggleClick(object sender, RoutedEventArgs e)
-    {
-        _tooltip.HideTooltip();
-        DesktopIconsToggleRequested?.Invoke();
-    }
-
-    private void OnDesktopIconsButtonMouseEnter(object sender, MouseEventArgs e)
-    {
-        if (_settings.ShowHoverTooltip && sender is FrameworkElement el)
-        {
-            string tip = AreDesktopIconsHidden ? "显示桌面图标" : "隐藏桌面图标";
-            ShowTooltipForElement(tip, el);
-        }
     }
 
     private void OnLaunchpadClick(object sender, RoutedEventArgs e)
@@ -437,16 +586,33 @@ public partial class DockWindow : Window, INotifyPropertyChanged
         LaunchpadRequested?.Invoke();
     }
 
+    private void OnSystemHubPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _systemHubToggleGuard.OnButtonPreviewMouseLeftButtonDown();
+    }
+
+    private void OnSystemHubPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        Dispatcher.BeginInvoke(_systemHubToggleGuard.ResetPendingClick, System.Windows.Threading.DispatcherPriority.Input);
+    }
+
     private void OnSystemHubClick(object sender, RoutedEventArgs e)
     {
         _tooltip.HideTooltip();
+        if (_systemHubToggleGuard.ConsumeSuppressNextClick())
+        {
+            _systemHubPopup.ClosePopup();
+            return;
+        }
         if (sender is not FrameworkElement el)
         {
             return;
         }
         var monitor = MonitorHelper.GetTargetMonitor(_settings.MonitorDeviceName);
         var (scaleX, scaleY) = MonitorHelper.GetDpiScale(this);
-        var workDip = MonitorHelper.ToDipRect(monitor.WorkingAreaPx, scaleX, scaleY);
+        var effectiveWorkPx = MonitorHelper.ApplyTaskbarAvoidance(
+            monitor.BoundsPx, monitor.WorkingAreaPx, _settings.DockEdge, _liveTaskbarInsetPx);
+        var workDip = MonitorHelper.ToDipRect(effectiveWorkPx, scaleX, scaleY);
         _systemHubPopup.OpenAt(GetElementScreenRectDip(el), _settings.DockEdge, workDip);
     }
 
@@ -468,7 +634,7 @@ public partial class DockWindow : Window, INotifyPropertyChanged
     {
         if (_settings.ShowHoverTooltip && sender is FrameworkElement el)
         {
-            ShowTooltipForElement("系统入口（此电脑 / 设置 / 回收站 / 控制面板）", el);
+            ShowTooltipForElement("系统入口（此电脑 / 设置 / 回收站 / 控制面板 / 桌面与任务栏）", el);
         }
     }
 
@@ -596,7 +762,7 @@ public partial class DockWindow : Window, INotifyPropertyChanged
         }
 
         _isDraggingInternal = true;
-        _foregroundBeforeClick = 0;
+        _foregroundBeforeClickTracker.Clear();
         _tooltip.HideTooltip();
         NotifyBusyState();
         try
@@ -606,6 +772,7 @@ public partial class DockWindow : Window, INotifyPropertyChanged
         }
         finally
         {
+            HideDropIndicator();
             _isDraggingInternal = false;
             _dragCandidate = null;
             NotifyBusyState();
@@ -628,46 +795,211 @@ public partial class DockWindow : Window, INotifyPropertyChanged
         {
             var monitor = MonitorHelper.GetTargetMonitor(_settings.MonitorDeviceName);
             var (scaleX, scaleY) = MonitorHelper.GetDpiScale(this);
-            var workDip = MonitorHelper.ToDipRect(monitor.WorkingAreaPx, scaleX, scaleY);
+            var effectiveWorkPx = MonitorHelper.ApplyTaskbarAvoidance(
+                monitor.BoundsPx, monitor.WorkingAreaPx, _settings.DockEdge, _liveTaskbarInsetPx);
+            var workDip = MonitorHelper.ToDipRect(effectiveWorkPx, scaleX, scaleY);
             _folderPopup.OpenFolder(item.TargetPath, GetElementScreenRectDip(el), _settings.DockEdge, workDip);
             return;
         }
 
         bool forceNew = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
-        nint prevFg = _foregroundBeforeClick;
-        _foregroundBeforeClick = 0;
+        nint prevFg = _foregroundBeforeClickTracker.Consume();
         LaunchItemRequested?.Invoke(item, forceNew, false, !forceNew, prevFg);
     }
 
-    private void OnItemDragOver(object sender, DragEventArgs e)
+    private void OnDockMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        if (e.Data.GetDataPresent(InternalDragFormat))
+        _foregroundBeforeClickTracker.Clear();
+    }
+
+    internal static int ComputeInsertionIndex(double cursorAxisPos, IReadOnlyList<(double Start, double End)> itemSpans)
+    {
+        for (int i = 0; i < itemSpans.Count; i++)
         {
-            e.Effects = DragDropEffects.Move;
-            e.Handled = true;
+            double mid = (itemSpans[i].Start + itemSpans[i].End) / 2.0;
+            if (cursorAxisPos < mid)
+            {
+                return i;
+            }
         }
-        else if (e.Data.GetDataPresent(DataFormats.FileDrop))
+        return itemSpans.Count;
+    }
+
+    internal static int ComputeReorderTargetIndex(int sourceIndex, int insertionSlot, int count)
+    {
+        if (count <= 1 || sourceIndex < 0 || sourceIndex >= count)
         {
-            e.Effects = DragDropEffects.Copy;
-            e.Handled = true;
+            return sourceIndex;
+        }
+        int clampedSlot = Math.Clamp(insertionSlot, 0, count);
+        int target = clampedSlot > sourceIndex ? clampedSlot - 1 : clampedSlot;
+        return Math.Clamp(target, 0, count - 1);
+    }
+
+    private int ComputeDropInsertionSlot(Point posInOuterGrid, out double indicatorAxisPos)
+    {
+        bool isVertical = _settings.DockEdge is DockEdge.Left or DockEdge.Right;
+        double cursorAxis = isVertical ? posInOuterGrid.Y : posInOuterGrid.X;
+
+        _dropSpansBuffer.Clear();
+        for (int i = 0; i < PinnedItems.Count; i++)
+        {
+            if (PinnedItemsControl.ItemContainerGenerator.ContainerFromIndex(i) is FrameworkElement container
+                && container.IsVisible)
+            {
+                try
+                {
+                    Point p0 = container.TranslatePoint(new Point(0, 0), OuterGrid);
+                    Point p1 = container.TranslatePoint(new Point(container.ActualWidth, container.ActualHeight), OuterGrid);
+                    _dropSpansBuffer.Add(isVertical ? (p0.Y, p1.Y) : (p0.X, p1.X));
+                }
+                catch
+                {
+                    // Skip containers not yet connected to visual tree.
+                }
+            }
+        }
+
+        int slot = ComputeInsertionIndex(cursorAxis, _dropSpansBuffer);
+        if (_dropSpansBuffer.Count == 0)
+        {
+            if (PinnedScrollViewer.IsVisible && PinnedScrollViewer.ActualWidth > 0 && PinnedScrollViewer.ActualHeight > 0)
+            {
+                Point p0 = PinnedScrollViewer.TranslatePoint(new Point(0, 0), OuterGrid);
+                indicatorAxisPos = isVertical
+                    ? p0.Y + PinnedScrollViewer.ActualHeight / 2.0
+                    : p0.X + PinnedScrollViewer.ActualWidth / 2.0;
+            }
+            else
+            {
+                Point p = Divider2.TranslatePoint(new Point(Divider2.ActualWidth / 2.0, Divider2.ActualHeight / 2.0), OuterGrid);
+                indicatorAxisPos = isVertical ? p.Y - 6 : p.X - 6;
+            }
+        }
+        else if (slot == 0)
+        {
+            indicatorAxisPos = _dropSpansBuffer[0].Start - 2;
+        }
+        else if (slot >= _dropSpansBuffer.Count)
+        {
+            indicatorAxisPos = _dropSpansBuffer[^1].End + 2;
+        }
+        else
+        {
+            indicatorAxisPos = (_dropSpansBuffer[slot - 1].End + _dropSpansBuffer[slot].Start) / 2.0;
+        }
+
+        return slot;
+    }
+
+    private void ShowDropIndicator(double axisPos)
+    {
+        bool isVertical = _settings.DockEdge is DockEdge.Left or DockEdge.Right;
+        double barLen = Math.Max(22, IconSize);
+        if (isVertical)
+        {
+            DropIndicatorBar.Width = barLen;
+            DropIndicatorBar.Height = 3;
+            Canvas.SetLeft(DropIndicatorBar, (OuterGrid.ActualWidth - barLen) / 2.0);
+            Canvas.SetTop(DropIndicatorBar, axisPos - 1.5);
+        }
+        else
+        {
+            DropIndicatorBar.Width = 3;
+            DropIndicatorBar.Height = barLen;
+            Canvas.SetLeft(DropIndicatorBar, axisPos - 1.5);
+            Canvas.SetTop(DropIndicatorBar, (OuterGrid.ActualHeight - barLen) / 2.0);
+        }
+        DropIndicatorBar.Visibility = Visibility.Visible;
+    }
+
+    private void HideDropIndicator()
+    {
+        if (DropIndicatorBar.Visibility != Visibility.Collapsed)
+        {
+            DropIndicatorBar.Visibility = Visibility.Collapsed;
         }
     }
 
-    private void OnItemDrop(object sender, DragEventArgs e)
+    private void TryAutoScrollDuringDrag(DragEventArgs e)
     {
-        if (e.Data.GetDataPresent(InternalDragFormat) && sender is FrameworkElement { Tag: DockItem targetItem })
+        if (!PinnedScrollViewer.IsVisible)
+        {
+            return;
+        }
+        bool isVertical = _settings.DockEdge is DockEdge.Left or DockEdge.Right;
+        Point pos = e.GetPosition(PinnedScrollViewer);
+        if (isVertical)
+        {
+            if (pos.Y >= 0 && pos.Y < 24 && PinnedScrollViewer.VerticalOffset > 0)
+            {
+                PinnedScrollViewer.ScrollToVerticalOffset(Math.Max(0, PinnedScrollViewer.VerticalOffset - 12));
+            }
+            else if (pos.Y > PinnedScrollViewer.ActualHeight - 24 && pos.Y <= PinnedScrollViewer.ActualHeight)
+            {
+                PinnedScrollViewer.ScrollToVerticalOffset(PinnedScrollViewer.VerticalOffset + 12);
+            }
+        }
+        else
+        {
+            if (pos.X >= 0 && pos.X < 24 && PinnedScrollViewer.HorizontalOffset > 0)
+            {
+                PinnedScrollViewer.ScrollToHorizontalOffset(Math.Max(0, PinnedScrollViewer.HorizontalOffset - 12));
+            }
+            else if (pos.X > PinnedScrollViewer.ActualWidth - 24 && pos.X <= PinnedScrollViewer.ActualWidth)
+            {
+                PinnedScrollViewer.ScrollToHorizontalOffset(PinnedScrollViewer.HorizontalOffset + 12);
+            }
+        }
+    }
+
+    private void OnDockDragOver(object sender, DragEventArgs e)
+    {
+        bool isInternal = e.Data.GetDataPresent(InternalDragFormat);
+        bool isExternal = !isInternal && e.Data.GetDataPresent(DataFormats.FileDrop);
+        if (!isInternal && !isExternal)
+        {
+            e.Effects = DragDropEffects.None;
+            HideDropIndicator();
+            return;
+        }
+
+        e.Effects = isInternal ? DragDropEffects.Move : DragDropEffects.Copy;
+        e.Handled = true;
+        TryAutoScrollDuringDrag(e);
+        Point pos = e.GetPosition(OuterGrid);
+        ComputeDropInsertionSlot(pos, out double axisPos);
+        ShowDropIndicator(axisPos);
+    }
+
+    private void OnDockDragLeave(object sender, DragEventArgs e)
+    {
+        Point pos = e.GetPosition(OuterGrid);
+        if (pos.X <= 0 || pos.Y <= 0 || pos.X >= OuterGrid.ActualWidth || pos.Y >= OuterGrid.ActualHeight)
+        {
+            HideDropIndicator();
+        }
+    }
+
+    private void OnDockDrop(object sender, DragEventArgs e)
+    {
+        HideDropIndicator();
+        Point pos = e.GetPosition(OuterGrid);
+        int slot = ComputeDropInsertionSlot(pos, out _);
+
+        if (e.Data.GetDataPresent(InternalDragFormat))
         {
             string? draggedId = e.Data.GetData(InternalDragFormat) as string;
-            if (!string.IsNullOrWhiteSpace(draggedId) && draggedId != targetItem.Id)
+            if (!string.IsNullOrWhiteSpace(draggedId))
             {
                 var dragged = PinnedItems.FirstOrDefault(i => i.Id == draggedId);
                 if (dragged is not null)
                 {
                     int oldIdx = PinnedItems.IndexOf(dragged);
-                    int newIdx = PinnedItems.IndexOf(targetItem);
-                    if (oldIdx >= 0 && newIdx >= 0)
+                    int targetIdx = ComputeReorderTargetIndex(oldIdx, slot, PinnedItems.Count);
+                    if (oldIdx >= 0 && targetIdx != oldIdx)
                     {
-                        PinnedItems.Move(oldIdx, newIdx);
+                        PinnedItems.Move(oldIdx, targetIdx);
                         ReorderCompleted?.Invoke(PinnedItems.Select(i => i.Id).ToList());
                     }
                 }
@@ -676,30 +1008,9 @@ public partial class DockWindow : Window, INotifyPropertyChanged
             return;
         }
 
-        if (e.Data.GetDataPresent(DataFormats.FileDrop))
-        {
-            OnExternalDrop(sender, e);
-        }
-    }
-
-    private void OnExternalDragOver(object sender, DragEventArgs e)
-    {
-        if (e.Data.GetDataPresent(DataFormats.FileDrop))
-        {
-            e.Effects = DragDropEffects.Copy;
-            e.Handled = true;
-        }
-        else
-        {
-            e.Effects = DragDropEffects.None;
-        }
-    }
-
-    private void OnExternalDrop(object sender, DragEventArgs e)
-    {
         if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
         {
-            ExternalFilesDropped?.Invoke(files);
+            ExternalFilesDropped?.Invoke(files, slot);
             e.Handled = true;
         }
     }

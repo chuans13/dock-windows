@@ -87,6 +87,9 @@ public partial class SettingsWindow : Window
         // Values
         DockBarSizeSlider.Value = _working.DockBarSize;
         DockIconScaleSlider.Value = _working.DockIconScalePercent;
+        ShapeRoundedRectRadio.IsChecked = _working.DockShape == DockShapeStyle.RoundedRect;
+        ShapeCapsuleRadio.IsChecked = _working.DockShape == DockShapeStyle.Capsule;
+        ShapeBottomLineRadio.IsChecked = _working.DockShape == DockShapeStyle.BottomLine;
         DensityCompactRadio.IsChecked = _working.DockDensity == DockDensity.Compact;
         DensityStandardRadio.IsChecked = _working.DockDensity == DockDensity.Standard;
         DensityComfortableRadio.IsChecked = _working.DockDensity == DockDensity.Comfortable;
@@ -226,6 +229,19 @@ public partial class SettingsWindow : Window
         return success;
     }
 
+    private DockShapeStyle GetSelectedDockShape()
+    {
+        if (ShapeCapsuleRadio?.IsChecked == true)
+        {
+            return DockShapeStyle.Capsule;
+        }
+        if (ShapeBottomLineRadio?.IsChecked == true)
+        {
+            return DockShapeStyle.BottomLine;
+        }
+        return DockShapeStyle.RoundedRect;
+    }
+
     private DockDensity GetSelectedDensity()
     {
         if (DensityCompactRadio?.IsChecked == true)
@@ -362,6 +378,7 @@ public partial class SettingsWindow : Window
         _working.MonitorDeviceName = (MonitorCombo.SelectedItem as OptionItem<string>)?.Value ?? string.Empty;
         _working.DockBarSize = Math.Round(DockBarSizeSlider.Value);
         _working.DockIconScalePercent = Math.Round(DockIconScaleSlider.Value);
+        _working.DockShape = GetSelectedDockShape();
         _working.DockDensity = GetSelectedDensity();
         _working.DockOpacity = Math.Round(DockOpacitySlider.Value) / 100.0;
         _working.LaunchpadOpacity = Math.Round(LaunchpadOpacitySlider.Value) / 100.0;

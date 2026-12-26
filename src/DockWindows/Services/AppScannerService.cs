@@ -295,6 +295,37 @@ public sealed class AppScannerService
         return (true, false, candidate);
     }
 
+    internal static void ApplyPinnedInsertionOrder(
+        IList<DockItem> catalogItems,
+        IReadOnlyList<DockItem> insertedPinnedItems,
+        int? insertIndex)
+    {
+        if (insertedPinnedItems.Count == 0)
+        {
+            return;
+        }
+
+        var insertedIds = new HashSet<string>(insertedPinnedItems.Select(i => i.Id), StringComparer.Ordinal);
+        var ordered = catalogItems
+            .Where(i => i.IsPinnedToDock && !insertedIds.Contains(i.Id))
+            .OrderBy(i => i.DockOrder)
+            .ToList();
+
+        int idx = insertIndex.HasValue
+            ? Math.Clamp(insertIndex.Value, 0, ordered.Count)
+            : ordered.Count;
+
+        for (int i = 0; i < insertedPinnedItems.Count; i++)
+        {
+            ordered.Insert(idx + i, insertedPinnedItems[i]);
+        }
+
+        for (int i = 0; i < ordered.Count; i++)
+        {
+            ordered[i].DockOrder = i;
+        }
+    }
+
     public static List<ScannedAppCandidate> DeduplicateCandidates(
         IEnumerable<ScannedAppCandidate> candidates,
         IEnumerable<DockItem> existingItems)

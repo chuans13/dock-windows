@@ -43,6 +43,11 @@ internal static class Program
         Run("Icons: shared key dedup, orphan prune, bounded path LRU", TestIconCacheOptimization);
         Run("Glass: Win10 backdrop fallback and corner flattening", TestWin10GlassCompatibility);
         Run("Scanner: dropped .lnk/.url deduplicate against catalog", TestDroppedShortcutDeduplication);
+        Run("SystemHub: second click toggle guard suppresses reopen", TestSystemHubToggleGuard);
+        Run("AutoHideTaskbar: fullscreen, taskbar geometry, avoidance & edge corridor", TestAutoHideTaskbarAndFullscreenFixes);
+        Run("TaskbarToggle & DockShape: state flags, settings, backdrop routing", TestTaskbarAutoHideStateAndDockShapeSettings);
+        Run("DockDragDrop: insertion slot, reorder target & pinned insertion order", TestDockDragReorderAndDropInsertion);
+        Run("Launcher: foreground tracker, neutral class fallback & Z-order filter", TestDockAppToggleMinimizeRobustness);
 
         Console.WriteLine($"\nSummary: {_passed} passed, {_failed} failed.");
         return _failed == 0 ? 0 : 1;
@@ -1048,6 +1053,339 @@ internal static class Program
             Assert(!resLp.AddedNew && !resLp.PinnedExisting, "Dragging existing .lnk to Launchpad should be a no-op");
             AssertEqual(3, catalog.Count, "Catalog count should stay 3 after Launchpad drop");
         });
+    }
+
+    private static void TestSystemHubToggleGuard()
+    {
+        var guard = new DockWindows.Views.PopupButtonToggleGuard();
+
+        // Closed -> left click opens popup
+        guard.OnMouseActivate(isLeftButtonDown: true, isPopupVisible: false, isCursorOverButton: true);
+        guard.OnButtonPreviewMouseLeftButtonDown();
+        Assert(!guard.ConsumeSuppressNextClick(), "Click while popup closed must open popup");
+
+        // Open -> second left click (even if Deactivated hides popup between WM_MOUSEACTIVATE and Click)
+        guard.OnMouseActivate(isLeftButtonDown: true, isPopupVisible: true, isCursorOverButton: true);
+        guard.OnButtonPreviewMouseLeftButtonDown();
+        Assert(guard.ConsumeSuppressNextClick(), "Second click while popup open must suppress reopen");
+        Assert(!guard.ConsumeSuppressNextClick(), "Suppression must be consumed once");
+
+        // Open -> press on button, drag off & release without Click -> ResetPendingClick clears state
+        guard.OnMouseActivate(isLeftButtonDown: true, isPopupVisible: true, isCursorOverButton: true);
+        guard.OnButtonPreviewMouseLeftButtonDown();
+        guard.ResetPendingClick();
+        Assert(!guard.ConsumeSuppressNextClick(), "Cancelled drag-off click must not suppress next click");
+
+        // Open -> click another part of Dock -> next click on button opens normally
+        guard.OnMouseActivate(isLeftButtonDown: true, isPopupVisible: true, isCursorOverButton: false);
+        guard.OnButtonPreviewMouseLeftButtonDown();
+        Assert(!guard.ConsumeSuppressNextClick(), "Clicking elsewhere on Dock must not arm suppression");
+
+        // Open -> right click on button -> does not arm suppression
+        guard.OnMouseActivate(isLeftButtonDown: false, isPopupVisible: true, isCursorOverButton: true);
+        guard.OnButtonPreviewMouseLeftButtonDown();
+        Assert(!guard.ConsumeSuppressNextClick(), "Right click must not arm left-click suppression");
+    }
+
+    private static void TestAutoHideTaskbarAndFullscreenFixes()
+    {
+        var monitor = new Rect(0, 0, 1920, 1080);
+
+        // Fullscreen classification vs maximized desktop windows
+        nint stdStyle = NativeMethods.WS_CAPTION | NativeMethods.WS_THICKFRAME;
+        Assert(!OcclusionMonitorService.IsWindowRectFullscreen(monitor, monitor, isZoomed: true, windowStyle: stdStyle),
+            "Maximized standard window covering full monitor (auto-hide taskbar) must NOT be fullscreen");
+        Assert(!OcclusionMonitorService.IsWindowRectFullscreen(monitor, monitor, isZoomed: true, windowStyle: NativeMethods.WS_THICKFRAME),
+            "Maximized thickframe window covering full monitor must NOT be fullscreen");
+        Assert(OcclusionMonitorService.IsWindowRectFullscreen(monitor, monitor, isZoomed: false, windowStyle: 0),
+            "Borderless fullscreen game covering monitor MUST be fullscreen");
+        Assert(OcclusionMonitorService.IsWindowRectFullscreen(monitor, monitor, isZoomed: true, windowStyle: 0),
+            "Frameless maximized window covering monitor MUST be fullscreen");
+        Assert(!OcclusionMonitorService.IsWindowRectFullscreen(new Rect(100, 100, 1280, 720), monitor, isZoomed: false, windowStyle: 0),
+            "Partial borderless window must NOT be fullscreen");
+
+        // Auto-hide taskbar geometry evaluation (Bottom / Top / Left / Right)
+        var hiddenBottom = MonitorHelper.EvaluateAutoHideTaskbarOnEdge(monitor, DockEdge.Bottom, true, new Rect(0, 1078, 1920, 48));
+        Assert(hiddenBottom.IsOnDockEdge && !hiddenBottom.IsCurrentlyRevealed
+               && hiddenBottom.TaskbarThicknessPx == 48 && hiddenBottom.VisibleIntrusionPx == 2,
+            $"Hidden bottom taskbar mismatch: {hiddenBottom}");
+
+        var revealedBottom = MonitorHelper.EvaluateAutoHideTaskbarOnEdge(monitor, DockEdge.Bottom, true, new Rect(0, 1032, 1920, 48));
+        Assert(revealedBottom.IsOnDockEdge && revealedBottom.IsCurrentlyRevealed
+               && revealedBottom.TaskbarThicknessPx == 48 && revealedBottom.VisibleIntrusionPx == 48,
+            $"Revealed bottom taskbar mismatch: {revealedBottom}");
+
+        var midSlideBottom = MonitorHelper.EvaluateAutoHideTaskbarOnEdge(monitor, DockEdge.Bottom, true, new Rect(0, 1068, 1920, 48));
+        Assert(midSlideBottom.IsOnDockEdge && midSlideBottom.IsCurrentlyRevealed
+               && midSlideBottom.TaskbarThicknessPx == 48 && midSlideBottom.VisibleIntrusionPx == 12,
+            $"Mid-slide bottom taskbar mismatch: {midSlideBottom}");
+
+        var autoHideOff = MonitorHelper.EvaluateAutoHideTaskbarOnEdge(monitor, DockEdge.Bottom, false, new Rect(0, 1032, 1920, 48));
+        Assert(!autoHideOff.IsOnDockEdge && !autoHideOff.IsCurrentlyRevealed, "Auto-hide off must return not on edge");
+
+        Assert(!MonitorHelper.EvaluateAutoHideTaskbarOnEdge(monitor, DockEdge.Left, true, new Rect(0, 1032, 1920, 48)).IsOnDockEdge,
+            "Bottom taskbar must not report on Left dock edge");
+        Assert(!MonitorHelper.EvaluateAutoHideTaskbarOnEdge(monitor, DockEdge.Top, true, new Rect(0, 1032, 1920, 48)).IsOnDockEdge,
+            "Bottom taskbar must not report on Top dock edge");
+        Assert(!MonitorHelper.EvaluateAutoHideTaskbarOnEdge(monitor, DockEdge.Right, true, new Rect(0, 1032, 1920, 48)).IsOnDockEdge,
+            "Bottom taskbar must not report on Right dock edge");
+
+        var hiddenTop = MonitorHelper.EvaluateAutoHideTaskbarOnEdge(monitor, DockEdge.Top, true, new Rect(0, -46, 1920, 48));
+        Assert(hiddenTop.IsOnDockEdge && !hiddenTop.IsCurrentlyRevealed && hiddenTop.VisibleIntrusionPx == 2,
+            $"Hidden top taskbar mismatch: {hiddenTop}");
+        var revealedTop = MonitorHelper.EvaluateAutoHideTaskbarOnEdge(monitor, DockEdge.Top, true, new Rect(0, 0, 1920, 48));
+        Assert(revealedTop.IsOnDockEdge && revealedTop.IsCurrentlyRevealed && revealedTop.VisibleIntrusionPx == 48,
+            $"Revealed top taskbar mismatch: {revealedTop}");
+
+        var hiddenLeft = MonitorHelper.EvaluateAutoHideTaskbarOnEdge(monitor, DockEdge.Left, true, new Rect(-46, 0, 48, 1080));
+        Assert(hiddenLeft.IsOnDockEdge && !hiddenLeft.IsCurrentlyRevealed && hiddenLeft.VisibleIntrusionPx == 2,
+            $"Hidden left taskbar mismatch: {hiddenLeft}");
+        var revealedLeft = MonitorHelper.EvaluateAutoHideTaskbarOnEdge(monitor, DockEdge.Left, true, new Rect(0, 0, 48, 1080));
+        Assert(revealedLeft.IsOnDockEdge && revealedLeft.IsCurrentlyRevealed && revealedLeft.VisibleIntrusionPx == 48,
+            $"Revealed left taskbar mismatch: {revealedLeft}");
+
+        var hiddenRight = MonitorHelper.EvaluateAutoHideTaskbarOnEdge(monitor, DockEdge.Right, true, new Rect(1918, 0, 48, 1080));
+        Assert(hiddenRight.IsOnDockEdge && !hiddenRight.IsCurrentlyRevealed && hiddenRight.VisibleIntrusionPx == 2,
+            $"Hidden right taskbar mismatch: {hiddenRight}");
+        var revealedRight = MonitorHelper.EvaluateAutoHideTaskbarOnEdge(monitor, DockEdge.Right, true, new Rect(1872, 0, 48, 1080));
+        Assert(revealedRight.IsOnDockEdge && revealedRight.IsCurrentlyRevealed && revealedRight.VisibleIntrusionPx == 48,
+            $"Revealed right taskbar mismatch: {revealedRight}");
+
+        // Non-double-subtracting taskbar avoidance
+        AssertEqual(new Rect(0, 0, 1920, 1032),
+            MonitorHelper.ApplyTaskbarAvoidance(monitor, monitor, DockEdge.Bottom, 48),
+            "Auto-hide ON bottom avoidance should shrink by 48");
+        AssertEqual(new Rect(0, 48, 1920, 1032),
+            MonitorHelper.ApplyTaskbarAvoidance(monitor, monitor, DockEdge.Top, 48),
+            "Auto-hide ON top avoidance should shrink by 48");
+        AssertEqual(new Rect(48, 0, 1872, 1080),
+            MonitorHelper.ApplyTaskbarAvoidance(monitor, monitor, DockEdge.Left, 48),
+            "Auto-hide ON left avoidance should shrink by 48");
+        AssertEqual(new Rect(0, 0, 1872, 1080),
+            MonitorHelper.ApplyTaskbarAvoidance(monitor, monitor, DockEdge.Right, 48),
+            "Auto-hide ON right avoidance should shrink by 48");
+
+        var normalWork = new Rect(0, 0, 1920, 1032);
+        AssertEqual(normalWork,
+            MonitorHelper.ApplyTaskbarAvoidance(monitor, normalWork, DockEdge.Bottom, 48),
+            "Normal taskbar must NOT double-subtract");
+        AssertEqual(monitor,
+            MonitorHelper.ApplyTaskbarAvoidance(monitor, monitor, DockEdge.Bottom, 0),
+            "Inset 0 must leave working area unchanged");
+
+        // Edge-to-dock corridor
+        var raisedBottomDock = new Rect(700, 958, 500, 64);
+        Assert(OcclusionMonitorService.IsCursorInDockOrEdgeCorridor(new Point(960, 980), raisedBottomDock, monitor, DockEdge.Bottom),
+            "Cursor over Dock should be in corridor");
+        Assert(OcclusionMonitorService.IsCursorInDockOrEdgeCorridor(new Point(960, 1079), raisedBottomDock, monitor, DockEdge.Bottom),
+            "Cursor at bottom edge below raised Dock should be in corridor");
+        Assert(OcclusionMonitorService.IsCursorInDockOrEdgeCorridor(new Point(960, 1050), raisedBottomDock, monitor, DockEdge.Bottom),
+            "Cursor crossing taskbar toward Dock should be in corridor");
+        Assert(!OcclusionMonitorService.IsCursorInDockOrEdgeCorridor(new Point(960, 500), raisedBottomDock, monitor, DockEdge.Bottom),
+            "Cursor far above Dock must NOT be in corridor");
+        Assert(!OcclusionMonitorService.IsCursorInDockOrEdgeCorridor(new Point(20, 1079), raisedBottomDock, monitor, DockEdge.Bottom),
+            "Cursor at far bottom-left corner must NOT be in corridor");
+
+        var topDock = new Rect(700, 58, 500, 64);
+        Assert(OcclusionMonitorService.IsCursorInDockOrEdgeCorridor(new Point(960, 0), topDock, monitor, DockEdge.Top),
+            "Top edge corridor should include screen edge");
+        Assert(!OcclusionMonitorService.IsCursorInDockOrEdgeCorridor(new Point(960, 400), topDock, monitor, DockEdge.Top),
+            "Cursor far below top Dock must NOT be in corridor");
+
+        var leftDock = new Rect(58, 300, 64, 480);
+        Assert(OcclusionMonitorService.IsCursorInDockOrEdgeCorridor(new Point(0, 540), leftDock, monitor, DockEdge.Left),
+            "Left edge corridor should include screen edge");
+        Assert(!OcclusionMonitorService.IsCursorInDockOrEdgeCorridor(new Point(400, 540), leftDock, monitor, DockEdge.Left),
+            "Cursor far right of left Dock must NOT be in corridor");
+
+        var rightDock = new Rect(1798, 300, 64, 480);
+        Assert(OcclusionMonitorService.IsCursorInDockOrEdgeCorridor(new Point(1919, 540), rightDock, monitor, DockEdge.Right),
+            "Right edge corridor should include screen edge");
+        Assert(!OcclusionMonitorService.IsCursorInDockOrEdgeCorridor(new Point(1500, 540), rightDock, monitor, DockEdge.Right),
+            "Cursor far left of right Dock must NOT be in corridor");
+    }
+
+    private static void TestTaskbarAutoHideStateAndDockShapeSettings()
+    {
+        // ABS_AUTOHIDE toggle preserves ABS_ALWAYSONTOP and other flags
+        uint baseAlwaysOnTop = NativeMethods.ABS_ALWAYSONTOP;
+        uint enabled = MonitorHelper.ComputeNextTaskbarAutoHideState(baseAlwaysOnTop, enableAutoHide: true);
+        AssertEqual(NativeMethods.ABS_ALWAYSONTOP | NativeMethods.ABS_AUTOHIDE, enabled, "Enable auto-hide must keep ABS_ALWAYSONTOP");
+        uint disabled = MonitorHelper.ComputeNextTaskbarAutoHideState(enabled, enableAutoHide: false);
+        AssertEqual(NativeMethods.ABS_ALWAYSONTOP, disabled, "Disable auto-hide must clear only ABS_AUTOHIDE");
+
+        // DockShape defaults, round-trip persistence, invalid fallback, and v5 JSON compat
+        AssertEqual(DockShapeStyle.RoundedRect, new AppSettings().DockShape, "Default DockShape should be RoundedRect");
+        WithTempDir(dir =>
+        {
+            var storage = new PortableStorageService(dir);
+
+            var cap = new AppSettings { DockShape = DockShapeStyle.Capsule };
+            storage.SaveSettings(cap);
+            AssertEqual(DockShapeStyle.Capsule, storage.LoadSettings().DockShape, "Capsule DockShape round-trip");
+
+            var line = new AppSettings { DockShape = DockShapeStyle.BottomLine };
+            storage.SaveSettings(line);
+            AssertEqual(DockShapeStyle.BottomLine, storage.LoadSettings().DockShape, "BottomLine DockShape round-trip");
+
+            var invalid = new AppSettings { DockShape = (DockShapeStyle)999 };
+            storage.SaveSettings(invalid);
+            AssertEqual(DockShapeStyle.RoundedRect, storage.LoadSettings().DockShape, "Invalid DockShape must fallback to RoundedRect");
+
+            File.WriteAllText(storage.SettingsPath, """{ "settingsVersion": 5, "dockBarSize": 64 }""");
+            AssertEqual(DockShapeStyle.RoundedRect, storage.LoadSettings().DockShape, "Missing dockShape in v5 JSON must default to RoundedRect");
+        });
+
+        // Native DWM backdrop routing by shape & BottomLine transparent overlay brush
+        Assert(DwmGlassHelper.UsesNativeDwmBackdrop(DockShapeStyle.RoundedRect), "RoundedRect should use native DWM backdrop");
+        Assert(!DwmGlassHelper.UsesNativeDwmBackdrop(DockShapeStyle.Capsule), "Capsule should not use rectangular DWM backdrop");
+        Assert(!DwmGlassHelper.UsesNativeDwmBackdrop(DockShapeStyle.BottomLine), "BottomLine should not use rectangular DWM backdrop");
+        Assert(ReferenceEquals(
+            DwmGlassHelper.CreateDockOverlayBrush(GlassBackdropStyle.Acrylic, DockShapeStyle.BottomLine, 0.50),
+            System.Windows.Media.Brushes.Transparent),
+            "BottomLine overlay brush must always be Transparent");
+        Assert(DwmGlassHelper.CreateDockOverlayBrush(GlassBackdropStyle.Blur, DockShapeStyle.Capsule, 0.05) is System.Windows.Media.LinearGradientBrush,
+            "Capsule Blur overlay brush should provide subtle frosted tint even at low opacity");
+        Assert(ReferenceEquals(
+            DwmGlassHelper.CreateDockOverlayBrush(GlassBackdropStyle.Clear, DockShapeStyle.Capsule, 0.0),
+            System.Windows.Media.Brushes.Transparent),
+            "Capsule Clear at 0% should be Transparent");
+    }
+
+    private static void TestDockDragReorderAndDropInsertion()
+    {
+        // ComputeInsertionIndex across spans
+        AssertEqual(0, DockWindows.Views.DockWindow.ComputeInsertionIndex(10, []), "Empty span list must return 0");
+        var spans = new (double Start, double End)[] { (0, 50), (60, 110), (120, 170) };
+        AssertEqual(0, DockWindows.Views.DockWindow.ComputeInsertionIndex(-5, spans), "Before first item -> slot 0");
+        AssertEqual(0, DockWindows.Views.DockWindow.ComputeInsertionIndex(24, spans), "Left half of item 0 -> slot 0");
+        AssertEqual(1, DockWindows.Views.DockWindow.ComputeInsertionIndex(26, spans), "Right half of item 0 -> slot 1");
+        AssertEqual(1, DockWindows.Views.DockWindow.ComputeInsertionIndex(55, spans), "Gap between 0 and 1 -> slot 1");
+        AssertEqual(2, DockWindows.Views.DockWindow.ComputeInsertionIndex(100, spans), "Right half of item 1 -> slot 2");
+        AssertEqual(2, DockWindows.Views.DockWindow.ComputeInsertionIndex(140, spans), "Left half of item 2 -> slot 2");
+        AssertEqual(3, DockWindows.Views.DockWindow.ComputeInsertionIndex(160, spans), "Right half of item 2 -> slot 3");
+        AssertEqual(3, DockWindows.Views.DockWindow.ComputeInsertionIndex(500, spans), "Past last item -> slot count");
+
+        // ComputeReorderTargetIndex
+        AssertEqual(0, DockWindows.Views.DockWindow.ComputeReorderTargetIndex(0, 0, 4), "Own left slot is no-op");
+        AssertEqual(0, DockWindows.Views.DockWindow.ComputeReorderTargetIndex(0, 1, 4), "Own right slot is no-op");
+        AssertEqual(2, DockWindows.Views.DockWindow.ComputeReorderTargetIndex(0, 3, 4), "Move forward 0 -> slot 3 => target 2");
+        AssertEqual(3, DockWindows.Views.DockWindow.ComputeReorderTargetIndex(0, 4, 4), "Move forward 0 -> slot 4 => target 3");
+        AssertEqual(1, DockWindows.Views.DockWindow.ComputeReorderTargetIndex(3, 1, 4), "Move backward 3 -> slot 1 => target 1");
+        AssertEqual(0, DockWindows.Views.DockWindow.ComputeReorderTargetIndex(3, 0, 4), "Move backward 3 -> slot 0 => target 0");
+
+        // ApplyPinnedInsertionOrder: start, middle, end, multi-item, unpinned untouched
+        static List<DockItem> MakeSampleCatalog() =>
+        [
+            new() { Id = "a", Name = "A", IsPinnedToDock = true, DockOrder = 0 },
+            new() { Id = "b", Name = "B", IsPinnedToDock = true, DockOrder = 1 },
+            new() { Id = "c", Name = "C", IsPinnedToDock = true, DockOrder = 2 },
+            new() { Id = "u", Name = "Unpinned", IsPinnedToDock = false, DockOrder = 99 }
+        ];
+
+        var c1 = MakeSampleCatalog();
+        var x1 = new DockItem { Id = "x", Name = "X", IsPinnedToDock = true };
+        c1.Add(x1);
+        AppScannerService.ApplyPinnedInsertionOrder(c1, [x1], 0);
+        AssertEqual("x,a,b,c", string.Join(",", c1.Where(i => i.IsPinnedToDock).OrderBy(i => i.DockOrder).Select(i => i.Id)),
+            "Insert at start mismatch");
+        AssertEqual(99, c1.First(i => i.Id == "u").DockOrder, "Unpinned item order must stay untouched");
+
+        var c2 = MakeSampleCatalog();
+        var x2 = new DockItem { Id = "x", Name = "X", IsPinnedToDock = true };
+        c2.Add(x2);
+        AppScannerService.ApplyPinnedInsertionOrder(c2, [x2], 1);
+        AssertEqual("a,x,b,c", string.Join(",", c2.Where(i => i.IsPinnedToDock).OrderBy(i => i.DockOrder).Select(i => i.Id)),
+            "Insert at middle mismatch");
+
+        var c3 = MakeSampleCatalog();
+        var x3 = new DockItem { Id = "x", Name = "X", IsPinnedToDock = true };
+        var y3 = new DockItem { Id = "y", Name = "Y", IsPinnedToDock = true };
+        c3.Add(x3);
+        c3.Add(y3);
+        AppScannerService.ApplyPinnedInsertionOrder(c3, [x3, y3], 2);
+        var ordered3 = c3.Where(i => i.IsPinnedToDock).OrderBy(i => i.DockOrder).ToList();
+        AssertEqual("a,b,x,y,c", string.Join(",", ordered3.Select(i => i.Id)), "Multi-item insertion order mismatch");
+        AssertEqual("0,1,2,3,4", string.Join(",", ordered3.Select(i => i.DockOrder)), "DockOrder must be contiguous 0..N-1");
+
+        var c4 = MakeSampleCatalog();
+        var x4 = new DockItem { Id = "x", Name = "X", IsPinnedToDock = true };
+        c4.Add(x4);
+        AppScannerService.ApplyPinnedInsertionOrder(c4, [x4], 999);
+        AssertEqual("a,b,c,x", string.Join(",", c4.Where(i => i.IsPinnedToDock).OrderBy(i => i.DockOrder).Select(i => i.Id)),
+            "Insert past end clamps to end");
+    }
+
+    private static void TestDockAppToggleMinimizeRobustness()
+    {
+        var tracker = new DockWindows.Views.ForegroundBeforeClickTracker();
+
+        // Left-click activates with external foreground window -> captured and consumed once
+        tracker.OnMouseActivate(isLeftButtonDown: true, currentForegroundRootOwner: 1001, isOwnWindow: false);
+        AssertEqual((nint)1001, tracker.Consume(), "External left-click foreground must be captured");
+        AssertEqual((nint)0, tracker.Consume(), "Consume must clear captured foreground");
+
+        // Own window clears previously captured handle on left-click
+        tracker.OnMouseActivate(isLeftButtonDown: true, currentForegroundRootOwner: 1002, isOwnWindow: false);
+        tracker.OnMouseActivate(isLeftButtonDown: true, currentForegroundRootOwner: 2001, isOwnWindow: true);
+        AssertEqual((nint)0, tracker.Consume(), "Own window on left-click must clear foreground");
+
+        // Right-click / non-left-down must not overwrite captured foreground
+        tracker.OnMouseActivate(isLeftButtonDown: true, currentForegroundRootOwner: 1003, isOwnWindow: false);
+        tracker.OnMouseActivate(isLeftButtonDown: false, currentForegroundRootOwner: 2002, isOwnWindow: true);
+        AssertEqual((nint)1003, tracker.Consume(), "Non-left button activation must be ignored");
+
+        // WM_ACTIVATE: activating with external lParam stores it; own lParam keeps/doesn't overwrite; deactivate clears
+        tracker.OnActivate(isActivating: true, previousWindowRootOwner: 1004, isOwnWindow: false);
+        tracker.OnActivate(isActivating: true, previousWindowRootOwner: 2003, isOwnWindow: true);
+        AssertEqual((nint)1004, tracker.Consume(), "WM_ACTIVATE with own lParam must not overwrite external hwnd");
+
+        tracker.OnActivate(isActivating: true, previousWindowRootOwner: 1005, isOwnWindow: false);
+        tracker.OnActivate(isActivating: false, previousWindowRootOwner: 0, isOwnWindow: false);
+        AssertEqual((nint)0, tracker.Consume(), "Deactivating Dock must clear foreground");
+
+        // Clear() wipes pending handle (drag start / empty Dock click)
+        tracker.OnMouseActivate(isLeftButtonDown: true, currentForegroundRootOwner: 1006, isOwnWindow: false);
+        tracker.Clear();
+        AssertEqual((nint)0, tracker.Consume(), "Clear must wipe captured foreground");
+
+        // Neutral foreground classes: taskbar/tray chrome yes, Desktop & normal apps no
+        Assert(AppLauncherService.IsNeutralForegroundClass("Shell_TrayWnd"), "Shell_TrayWnd is neutral");
+        Assert(AppLauncherService.IsNeutralForegroundClass("shell_secondarytraywnd"), "Shell_SecondaryTrayWnd is neutral (case-insensitive)");
+        Assert(AppLauncherService.IsNeutralForegroundClass("NotifyIconOverflowWindow"), "NotifyIconOverflowWindow is neutral");
+        Assert(AppLauncherService.IsNeutralForegroundClass("TopLevelWindowForOverflowXamlIsland"), "TopLevelWindowForOverflowXamlIsland is neutral");
+        Assert(AppLauncherService.IsNeutralForegroundClass("TaskListThumbnailWnd"), "TaskListThumbnailWnd is neutral");
+        Assert(!AppLauncherService.IsNeutralForegroundClass("Progman"), "Desktop Progman must NOT be neutral");
+        Assert(!AppLauncherService.IsNeutralForegroundClass("WorkerW"), "Desktop WorkerW must NOT be neutral");
+        Assert(!AppLauncherService.IsNeutralForegroundClass("Chrome_WidgetWin_1"), "Chrome window must NOT be neutral");
+        Assert(!AppLauncherService.IsNeutralForegroundClass("CabinetWClass"), "Explorer window must NOT be neutral");
+        Assert(!AppLauncherService.IsNeutralForegroundClass(null), "Null class must NOT be neutral");
+
+        // ShouldUseZOrderFallback decision matrix
+        Assert(AppLauncherService.ShouldUseZOrderFallback(true, false, false, 0, null),
+            "Zero foreground with toggle enabled -> fallback");
+        Assert(AppLauncherService.ShouldUseZOrderFallback(true, false, false, 99, "Shell_TrayWnd"),
+            "Taskbar foreground with toggle enabled -> fallback");
+        Assert(!AppLauncherService.ShouldUseZOrderFallback(true, false, false, 99, "Progman"),
+            "Desktop Progman foreground -> no fallback");
+        Assert(!AppLauncherService.ShouldUseZOrderFallback(true, false, false, 99, "WorkerW"),
+            "Desktop WorkerW foreground -> no fallback");
+        Assert(!AppLauncherService.ShouldUseZOrderFallback(true, false, false, 99, "Chrome_WidgetWin_1"),
+            "Normal app foreground -> no fallback");
+        Assert(!AppLauncherService.ShouldUseZOrderFallback(false, false, false, 0, null),
+            "Toggle disabled -> no fallback");
+        Assert(!AppLauncherService.ShouldUseZOrderFallback(true, true, false, 0, null),
+            "forceNewInstance -> no fallback");
+        Assert(!AppLauncherService.ShouldUseZOrderFallback(true, false, true, 0, null),
+            "runAsAdmin -> no fallback");
+
+        // RunningAppTracker Z-order exStyle filter
+        Assert(RunningAppTracker.IsEligibleTopmostNormalWindowStyle(0), "Default style eligible");
+        Assert(RunningAppTracker.IsEligibleTopmostNormalWindowStyle(NativeMethods.WS_EX_APPWINDOW), "WS_EX_APPWINDOW eligible");
+        Assert(!RunningAppTracker.IsEligibleTopmostNormalWindowStyle(NativeMethods.WS_EX_TOOLWINDOW), "WS_EX_TOOLWINDOW excluded");
+        Assert(!RunningAppTracker.IsEligibleTopmostNormalWindowStyle(NativeMethods.WS_EX_NOACTIVATE), "WS_EX_NOACTIVATE excluded");
+        Assert(!RunningAppTracker.IsEligibleTopmostNormalWindowStyle(NativeMethods.WS_EX_APPWINDOW | NativeMethods.WS_EX_TOOLWINDOW),
+            "Combined toolwindow excluded");
     }
 
     private static void CreateTestShortcut(string lnkPath, string targetPath, string arguments)

@@ -17,6 +17,13 @@ public enum GlassBackdropStyle
     Acrylic
 }
 
+public enum DockShapeStyle
+{
+    RoundedRect,
+    Capsule,
+    BottomLine
+}
+
 public enum DockDensity
 {
     Compact,
@@ -41,6 +48,7 @@ public sealed class AppSettings
     public int SettingsVersion { get; set; } = 5;
     public DockEdge DockEdge { get; set; } = DockEdge.Bottom;
     public GlassBackdropStyle BackdropStyle { get; set; } = GlassBackdropStyle.Clear;
+    public DockShapeStyle DockShape { get; set; } = DockShapeStyle.RoundedRect;
     public string MonitorDeviceName { get; set; } = string.Empty;
     public double DockBarSize { get; set; } = 64;
     public double DockIconScalePercent { get; set; } = 68;
@@ -85,6 +93,10 @@ public sealed class AppSettings
     {
         DockBarSize = Math.Clamp(DockBarSize, 44, 108);
         DockIconScalePercent = Math.Clamp(DockIconScalePercent, 45, 84);
+        if (!Enum.IsDefined(DockShape))
+        {
+            DockShape = DockShapeStyle.RoundedRect;
+        }
         if (!Enum.IsDefined(DockDensity))
         {
             DockDensity = DockDensity.Standard;

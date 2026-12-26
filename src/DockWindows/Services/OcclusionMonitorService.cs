@@ -17,26 +17,34 @@ public sealed class OcclusionMonitorService : IDisposable
     private readonly DispatcherTimer _timer;
     private readonly Func<AppSettings> _settingsProvider;
     private readonly Func<Rect> _dockBoundsPxProvider;
+    private readonly Func<Rect> _restingDockBoundsPxProvider;
     private readonly Func<HashSet<nint>> _ownHwndsProvider;
     private readonly Action<bool> _visibilityChanged;
+    private readonly Action<int>? _taskbarInsetChanged;
 
     private DateTime? _edgeHoverStartUtc;
     private DateTime? _leaveDockStartUtc;
     private bool _isCurrentlyVisible = true;
     private DockVisibilityMode _mode = DockVisibilityMode.Auto;
     private bool _manualRevealHoveredDock;
+    private bool _edgeRevealHoveredDock;
+    private int _currentTaskbarInsetPx;
     private bool _keepRevealed; // e.g., when Launchpad / folder popup / context menu / drag is active
 
     public OcclusionMonitorService(
         Func<AppSettings> settingsProvider,
         Func<Rect> dockBoundsPxProvider,
         Func<HashSet<nint>> ownHwndsProvider,
-        Action<bool> visibilityChanged)
+        Action<bool> visibilityChanged,
+        Func<Rect>? restingDockBoundsPxProvider = null,
+        Action<int>? taskbarInsetChanged = null)
     {
         _settingsProvider = settingsProvider;
         _dockBoundsPxProvider = dockBoundsPxProvider;
+        _restingDockBoundsPxProvider = restingDockBoundsPxProvider ?? dockBoundsPxProvider;
         _ownHwndsProvider = ownHwndsProvider;
         _visibilityChanged = visibilityChanged;
+        _taskbarInsetChanged = taskbarInsetChanged;
 
         _timer = new DispatcherTimer
         {
@@ -86,14 +94,15 @@ public sealed class OcclusionMonitorService : IDisposable
     {
         var settings = _settingsProvider();
         var monitor = MonitorHelper.GetTargetMonitor(settings.MonitorDeviceName);
-        var dockRect = _dockBoundsPxProvider();
+        var restingDockRect = _restingDockBoundsPxProvider();
         var ownHwnds = _ownHwndsProvider();
         bool shouldHideNormally = (settings.HideInFullscreen && IsFullscreenActive(monitor.BoundsPx, ownHwnds))
-                                  || (settings.SmartAutoHide && IsDockOccluded(dockRect, ownHwnds));
+                                  || (settings.SmartAutoHide && IsDockOccluded(restingDockRect, ownHwnds));
 
         var (visible, nextMode) = ComputeToggleTransition(_isCurrentlyVisible, _mode, shouldHideNormally);
         _mode = nextMode;
         _edgeHoverStartUtc = null;
+        _edgeRevealHoveredDock = false;
 
         if (nextMode == DockVisibilityMode.ManualRevealed)
         {
@@ -113,6 +122,7 @@ public sealed class OcclusionMonitorService : IDisposable
     {
         _mode = DockVisibilityMode.ManualRevealed;
         _manualRevealHoveredDock = false;
+        _edgeRevealHoveredDock = false;
         _edgeHoverStartUtc = null;
         _leaveDockStartUtc = DateTime.UtcNow;
         SetVisible(true);
@@ -149,6 +159,75 @@ public sealed class OcclusionMonitorService : IDisposable
         };
     }
 
+    internal static bool IsWindowRectFullscreen(
+        Rect visibleWindowRectPx,
+        Rect monitorBoundsPx,
+        bool isZoomed,
+        nint windowStyle)
+    {
+        bool hasStandardFrame = (windowStyle & NativeMethods.WS_CAPTION) == NativeMethods.WS_CAPTION
+                                || (windowStyle & NativeMethods.WS_THICKFRAME) != 0;
+        if (isZoomed && hasStandardFrame)
+        {
+            return false;
+        }
+
+        return visibleWindowRectPx.Left <= monitorBoundsPx.Left + 2
+               && visibleWindowRectPx.Top <= monitorBoundsPx.Top + 2
+               && visibleWindowRectPx.Right >= monitorBoundsPx.Right - 2
+               && visibleWindowRectPx.Bottom >= monitorBoundsPx.Bottom - 2;
+    }
+
+    internal static bool IsCursorInDockOrEdgeCorridor(
+        Point cursorPx,
+        Rect dockRectPx,
+        Rect monitorBoundsPx,
+        DockEdge edge,
+        double dockPadPx = 16,
+        double corridorSidePadPx = 24)
+    {
+        if (dockRectPx.IsEmpty)
+        {
+            return false;
+        }
+
+        if (ExpandedRect(dockRectPx, dockPadPx).Contains(cursorPx))
+        {
+            return true;
+        }
+
+        return edge switch
+        {
+            DockEdge.Top => cursorPx.X >= dockRectPx.Left - corridorSidePadPx
+                            && cursorPx.X <= dockRectPx.Right + corridorSidePadPx
+                            && cursorPx.Y >= monitorBoundsPx.Top - 2
+                            && cursorPx.Y <= dockRectPx.Bottom + dockPadPx,
+            DockEdge.Left => cursorPx.Y >= dockRectPx.Top - corridorSidePadPx
+                             && cursorPx.Y <= dockRectPx.Bottom + corridorSidePadPx
+                             && cursorPx.X >= monitorBoundsPx.Left - 2
+                             && cursorPx.X <= dockRectPx.Right + dockPadPx,
+            DockEdge.Right => cursorPx.Y >= dockRectPx.Top - corridorSidePadPx
+                              && cursorPx.Y <= dockRectPx.Bottom + corridorSidePadPx
+                              && cursorPx.X >= dockRectPx.Left - dockPadPx
+                              && cursorPx.X <= monitorBoundsPx.Right + 2,
+            DockEdge.Bottom or _ => cursorPx.X >= dockRectPx.Left - corridorSidePadPx
+                                    && cursorPx.X <= dockRectPx.Right + corridorSidePadPx
+                                    && cursorPx.Y >= dockRectPx.Top - dockPadPx
+                                    && cursorPx.Y <= monitorBoundsPx.Bottom + 2
+        };
+    }
+
+    private void SetTaskbarInset(int insetPx)
+    {
+        insetPx = Math.Max(0, insetPx);
+        if (_currentTaskbarInsetPx == insetPx)
+        {
+            return;
+        }
+        _currentTaskbarInsetPx = insetPx;
+        _taskbarInsetChanged?.Invoke(insetPx);
+    }
+
     private void Tick()
     {
         var settings = _settingsProvider();
@@ -161,29 +240,63 @@ public sealed class OcclusionMonitorService : IDisposable
 
         if (_mode == DockVisibilityMode.ManualHidden)
         {
+            SetTaskbarInset(0);
             SetVisible(false);
             return;
         }
+
+        var monitor = MonitorHelper.GetTargetMonitor(settings.MonitorDeviceName);
+        var taskbarInfo = MonitorHelper.GetAutoHideTaskbarInfo(monitor, settings.DockEdge);
+
+        bool hasCursor = NativeMethods.GetCursorPos(out var pt);
+        var cursorPx = new Point(pt.X, pt.Y);
+        var dockRect = _dockBoundsPxProvider();
+        bool cursorOverDock = hasCursor && !dockRect.IsEmpty && ExpandedRect(dockRect, 12).Contains(cursorPx);
+        bool cursorInCorridor = hasCursor && !dockRect.IsEmpty
+            && IsCursorInDockOrEdgeCorridor(cursorPx, dockRect, monitor.BoundsPx, settings.DockEdge);
+
+        int desiredInset;
+        if (taskbarInfo.IsOnDockEdge && taskbarInfo.IsCurrentlyRevealed)
+        {
+            desiredInset = taskbarInfo.TaskbarThicknessPx;
+        }
+        else if (taskbarInfo.IsOnDockEdge && taskbarInfo.VisibleIntrusionPx > 4 && _currentTaskbarInsetPx > 0)
+        {
+            desiredInset = _currentTaskbarInsetPx;
+        }
+        else if (taskbarInfo.IsOnDockEdge && _currentTaskbarInsetPx > 0 && _isCurrentlyVisible
+                 && (cursorOverDock || cursorInCorridor || (!_edgeRevealHoveredDock && _leaveDockStartUtc is null)))
+        {
+            desiredInset = _currentTaskbarInsetPx;
+        }
+        else
+        {
+            desiredInset = 0;
+        }
+
+        int prevInset = _currentTaskbarInsetPx;
+        SetTaskbarInset(desiredInset);
 
         if (!settings.SmartAutoHide && !settings.HideInFullscreen)
         {
             _mode = DockVisibilityMode.Auto;
             _edgeHoverStartUtc = null;
             _leaveDockStartUtc = null;
+            _edgeRevealHoveredDock = false;
             SetVisible(true);
             return;
         }
 
-        var monitor = MonitorHelper.GetTargetMonitor(settings.MonitorDeviceName);
-        var dockRect = _dockBoundsPxProvider();
+        if (_currentTaskbarInsetPx != prevInset)
+        {
+            dockRect = _dockBoundsPxProvider();
+            cursorOverDock = hasCursor && !dockRect.IsEmpty && ExpandedRect(dockRect, 12).Contains(cursorPx);
+        }
+        var restingDockRect = _restingDockBoundsPxProvider();
         var ownHwnds = _ownHwndsProvider();
 
-        bool hasCursor = NativeMethods.GetCursorPos(out var pt);
-        var cursorPx = new Point(pt.X, pt.Y);
-        bool cursorOverDock = hasCursor && !dockRect.IsEmpty && ExpandedRect(dockRect, 12).Contains(cursorPx);
-
         bool isFullscreen = settings.HideInFullscreen && IsFullscreenActive(monitor.BoundsPx, ownHwnds);
-        bool isOccluded = settings.SmartAutoHide && IsDockOccluded(dockRect, ownHwnds);
+        bool isOccluded = settings.SmartAutoHide && IsDockOccluded(restingDockRect, ownHwnds);
         bool shouldHideNormally = isFullscreen || isOccluded;
 
         if (_mode == DockVisibilityMode.ManualRevealed)
@@ -197,9 +310,9 @@ public sealed class OcclusionMonitorService : IDisposable
                 return;
             }
 
-            if (cursorOverDock)
+            if (cursorOverDock || (hasCursor && IsCursorInDockOrEdgeCorridor(cursorPx, dockRect, monitor.BoundsPx, settings.DockEdge)))
             {
-                _manualRevealHoveredDock = true;
+                _manualRevealHoveredDock = cursorOverDock || _manualRevealHoveredDock;
                 _leaveDockStartUtc = null;
                 return;
             }
@@ -221,6 +334,7 @@ public sealed class OcclusionMonitorService : IDisposable
         {
             _edgeHoverStartUtc = null;
             _leaveDockStartUtc = null;
+            _edgeRevealHoveredDock = false;
             SetVisible(true);
             return;
         }
@@ -235,13 +349,19 @@ public sealed class OcclusionMonitorService : IDisposable
                 return;
             }
 
-            bool atEdge = hasCursor && IsCursorAtEdge(cursorPx, monitor.BoundsPx, settings.DockEdge, 3);
+            int edgeTolerancePx = _edgeHoverStartUtc.HasValue ? 6 : 4;
+            bool atEdge = hasCursor && IsCursorAtEdge(cursorPx, monitor.BoundsPx, settings.DockEdge, edgeTolerancePx);
             if (atEdge)
             {
                 _edgeHoverStartUtc ??= DateTime.UtcNow;
                 double elapsedMs = (DateTime.UtcNow - _edgeHoverStartUtc.Value).TotalMilliseconds;
                 if (elapsedMs >= settings.EdgeHoverDelayMs)
                 {
+                    if (taskbarInfo.IsOnDockEdge && taskbarInfo.TaskbarThicknessPx > 0)
+                    {
+                        SetTaskbarInset(taskbarInfo.TaskbarThicknessPx);
+                    }
+                    _edgeRevealHoveredDock = false;
                     _leaveDockStartUtc = null;
                     SetVisible(true);
                 }
@@ -253,17 +373,27 @@ public sealed class OcclusionMonitorService : IDisposable
         }
         else
         {
-            // Temporarily revealed over occluded/fullscreen window: hide after leaving dock for 450ms
+            // Temporarily revealed over occluded window: keep visible while cursor is on dock or in edge corridor
+            bool inCorridor = hasCursor && IsCursorInDockOrEdgeCorridor(cursorPx, dockRect, monitor.BoundsPx, settings.DockEdge);
+            bool atEdgeNow = hasCursor && IsCursorAtEdge(cursorPx, monitor.BoundsPx, settings.DockEdge, 6);
+
             if (cursorOverDock)
+            {
+                _edgeRevealHoveredDock = true;
+                _leaveDockStartUtc = null;
+            }
+            else if (inCorridor)
             {
                 _leaveDockStartUtc = null;
             }
             else
             {
                 _leaveDockStartUtc ??= DateTime.UtcNow;
-                if ((DateTime.UtcNow - _leaveDockStartUtc.Value).TotalMilliseconds >= 450)
+                int timeoutMs = _edgeRevealHoveredDock ? 450 : (atEdgeNow ? 1500 : 800);
+                if ((DateTime.UtcNow - _leaveDockStartUtc.Value).TotalMilliseconds >= timeoutMs)
                 {
                     _edgeHoverStartUtc = null;
+                    _edgeRevealHoveredDock = false;
                     SetVisible(false);
                 }
             }
@@ -293,16 +423,15 @@ public sealed class OcclusionMonitorService : IDisposable
             return false;
         }
 
-        if (!NativeMethods.GetWindowRect(fg, out var r))
+        if (!NativeMethods.TryGetVisibleWindowRect(fg, out var r))
         {
             return false;
         }
 
+        bool isZoomed = NativeMethods.IsZoomed(fg);
+        nint style = NativeMethods.GetWindowLongPtr(fg, NativeMethods.GWL_STYLE);
         var winRect = new Rect(r.Left, r.Top, r.Width, r.Height);
-        return winRect.Left <= monitorBoundsPx.Left + 2
-               && winRect.Top <= monitorBoundsPx.Top + 2
-               && winRect.Right >= monitorBoundsPx.Right - 2
-               && winRect.Bottom >= monitorBoundsPx.Bottom - 2;
+        return IsWindowRectFullscreen(winRect, monitorBoundsPx, isZoomed, style);
     }
 
     private static bool IsDockOccluded(Rect dockBoundsPx, HashSet<nint> ownHwnds)
@@ -335,7 +464,7 @@ public sealed class OcclusionMonitorService : IDisposable
                 return true;
             }
 
-            if (!NativeMethods.GetWindowRect(hWnd, out var r))
+            if (!NativeMethods.TryGetVisibleWindowRect(hWnd, out var r))
             {
                 return true;
             }

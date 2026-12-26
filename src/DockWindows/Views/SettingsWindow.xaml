@@ -53,6 +53,26 @@
                                           SelectionChanged="OnLiveOptionChanged" />
                             </Grid>
                             <Grid Margin="0,0,0,10">
+                                <TextBlock Text="Dock 外观样式" VerticalAlignment="Center"
+                                           FontFamily="{StaticResource AppFont}" FontSize="12.5" Foreground="{StaticResource GlassTextPrimary}" />
+                                <Border Background="#1CFFFFFF" BorderBrush="#36FFFFFF" BorderThickness="1" CornerRadius="10" Padding="3" HorizontalAlignment="Right">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="ShapeRoundedRectRadio" GroupName="DockShapeGroup"
+                                                     Style="{StaticResource GlassSegmentRadio}" Content="圆角方形"
+                                                     ToolTip="经典圆角矩形毛玻璃底栏"
+                                                     Checked="OnLiveOptionChanged" />
+                                        <RadioButton x:Name="ShapeCapsuleRadio" GroupName="DockShapeGroup"
+                                                     Style="{StaticResource GlassSegmentRadio}" Content="椭圆形"
+                                                     ToolTip="两端全圆角胶囊样式底栏"
+                                                     Checked="OnLiveOptionChanged" />
+                                        <RadioButton x:Name="ShapeBottomLineRadio" GroupName="DockShapeGroup"
+                                                     Style="{StaticResource GlassSegmentRadio}" Content="底部线条"
+                                                     ToolTip="无底板背景，仅在停靠边缘显示一条柔光线条"
+                                                     Checked="OnLiveOptionChanged" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                            <Grid Margin="0,0,0,10">
                                 <TextBlock x:Name="DockBarSizeLabel" Text="Dock 栏大小：64 px"
                                            VerticalAlignment="Center"
                                            FontFamily="{StaticResource AppFont}" FontSize="12.5" Foreground="{StaticResource GlassTextPrimary}" />

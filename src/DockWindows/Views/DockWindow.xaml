@@ -11,8 +11,10 @@
         SizeToContent="WidthAndHeight"
         ResizeMode="NoResize"
         AllowDrop="True"
-        DragOver="OnExternalDragOver"
-        Drop="OnExternalDrop"
+        DragOver="OnDockDragOver"
+        DragLeave="OnDockDragLeave"
+        Drop="OnDockDrop"
+        MouseLeftButtonUp="OnDockMouseLeftButtonUp"
         MouseLeave="OnDockMouseLeave">
     <Border x:Name="DockRootBorder"
             Background="Transparent"
@@ -36,6 +38,30 @@
                     VerticalAlignment="Top"
                     Margin="0,3,0,0"
                     IsHitTestVisible="False" />
+
+            <!-- Bottom/edge luminous line for BottomLine dock shape -->
+            <Border x:Name="EdgeLineBar"
+                    Height="3.5"
+                    CornerRadius="2"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Bottom"
+                    Margin="10,0,10,2"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False" />
+
+            <!-- Single reusable drag-reorder / external drop insertion indicator -->
+            <Canvas x:Name="DropIndicatorLayer"
+                    IsHitTestVisible="False"
+                    Panel.ZIndex="10">
+                <Border x:Name="DropIndicatorBar"
+                        Width="3"
+                        Height="32"
+                        CornerRadius="1.5"
+                        Background="#E693C5FD"
+                        BorderBrush="#FFFFFFFF"
+                        BorderThickness="0.5"
+                        Visibility="Collapsed" />
+            </Canvas>
 
             <!-- Main Dock Content Grid so pinned ScrollViewer gracefully constrains overflow -->
             <Grid x:Name="MainLayout" VerticalAlignment="Center" HorizontalAlignment="Center">
@@ -129,9 +155,11 @@
                         </Button.Template>
                     </Button>
 
-                    <!-- System Hub colorful rounded-square icon (ThisPC, Settings, RecycleBin, ControlPanel) -->
+                    <!-- System Hub colorful rounded-square icon (ThisPC, Settings, RecycleBin, ControlPanel, Desktop & Taskbar) -->
                     <Button x:Name="SystemHubButton"
                             Click="OnSystemHubClick"
+                            PreviewMouseLeftButtonDown="OnSystemHubPreviewMouseLeftButtonDown"
+                            PreviewMouseLeftButtonUp="OnSystemHubPreviewMouseLeftButtonUp"
                             MouseEnter="OnSystemHubButtonMouseEnter"
                             MouseLeave="OnItemMouseLeave"
                             Cursor="Hand"
@@ -205,130 +233,6 @@
                             </ControlTemplate>
                         </Button.Template>
                     </Button>
-
-                    <!-- Show / Hide Desktop Icons colorful rounded-square icon (Wallpaper Engine safe) -->
-                    <Button x:Name="DesktopIconsToggleButton"
-                            Click="OnDesktopIconsToggleClick"
-                            MouseEnter="OnDesktopIconsButtonMouseEnter"
-                            MouseLeave="OnItemMouseLeave"
-                            Cursor="Hand"
-                            Margin="{Binding ActionButtonMargin}"
-                            Background="Transparent"
-                            BorderThickness="0">
-                        <Button.Template>
-                            <ControlTemplate TargetType="Button">
-                                <Border x:Name="bg"
-                                        Width="{Binding ActionButtonSize}"
-                                        Height="{Binding ActionButtonSize}"
-                                        CornerRadius="10"
-                                        Background="Transparent">
-                                    <Viewbox Width="{Binding IconSize}"
-                                             Height="{Binding IconSize}"
-                                             HorizontalAlignment="Center"
-                                             VerticalAlignment="Center"
-                                             Stretch="Uniform">
-                                        <Border Width="48" Height="48" CornerRadius="12" BorderThickness="1">
-                                            <Border.Style>
-                                                <Style TargetType="Border">
-                                                    <Setter Property="Background">
-                                                        <Setter.Value>
-                                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                                <GradientStop Color="#FF34D399" Offset="0" />
-                                                                <GradientStop Color="#FF0D9488" Offset="0.55" />
-                                                                <GradientStop Color="#FF0F766E" Offset="1" />
-                                                            </LinearGradientBrush>
-                                                        </Setter.Value>
-                                                    </Setter>
-                                                    <Setter Property="BorderBrush">
-                                                        <Setter.Value>
-                                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                                                <GradientStop Color="#80FFFFFF" Offset="0" />
-                                                                <GradientStop Color="#1CFFFFFF" Offset="0.5" />
-                                                                <GradientStop Color="#30FFFFFF" Offset="1" />
-                                                            </LinearGradientBrush>
-                                                        </Setter.Value>
-                                                    </Setter>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding AreDesktopIconsHidden}" Value="True">
-                                                            <Setter Property="Background">
-                                                                <Setter.Value>
-                                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                                        <GradientStop Color="#FF475569" Offset="0" />
-                                                                        <GradientStop Color="#FF334155" Offset="0.55" />
-                                                                        <GradientStop Color="#FF1E293B" Offset="1" />
-                                                                    </LinearGradientBrush>
-                                                                </Setter.Value>
-                                                            </Setter>
-                                                            <Setter Property="BorderBrush" Value="#CC93C5FD" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Border.Style>
-                                            <Grid>
-                                                <Border CornerRadius="11" IsHitTestVisible="False">
-                                                    <Border.Background>
-                                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0.75,0.65">
-                                                            <GradientStop Color="#36FFFFFF" Offset="0" />
-                                                            <GradientStop Color="#00FFFFFF" Offset="1" />
-                                                        </LinearGradientBrush>
-                                                    </Border.Background>
-                                                </Border>
-                                                <!-- Eye open: desktop icons visible -->
-                                                <Grid Width="28" Height="28" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                    <Grid.Style>
-                                                        <Style TargetType="Grid">
-                                                            <Setter Property="Visibility" Value="Visible" />
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding AreDesktopIconsHidden}" Value="True">
-                                                                    <Setter Property="Visibility" Value="Collapsed" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </Grid.Style>
-                                                    <Path Data="M12,4.5C7,4.5 2.73,7.61 1,12C2.73,16.39 7,19.5 12,19.5C17,19.5 21.27,16.39 23,12C21.27,7.61 17,4.5 12,4.5Z"
-                                                          Fill="#FFFFFFFF"
-                                                          Stretch="Uniform"
-                                                          Margin="0,3"
-                                                          HorizontalAlignment="Center"
-                                                          VerticalAlignment="Center" />
-                                                    <Ellipse Width="11.5" Height="11.5" Fill="#FF0F766E" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                    <Ellipse Width="5" Height="5" Fill="#FF115E59" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                    <Ellipse Width="3" Height="3" Fill="#E6FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="3.2,-3.2,0,0" />
-                                                </Grid>
-                                                <!-- Eye off: desktop icons hidden -->
-                                                <Grid Width="28" Height="28" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                    <Grid.Style>
-                                                        <Style TargetType="Grid">
-                                                            <Setter Property="Visibility" Value="Collapsed" />
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding AreDesktopIconsHidden}" Value="True">
-                                                                    <Setter Property="Visibility" Value="Visible" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </Grid.Style>
-                                                    <Path Data="M11.83,9L15,12.16C15,12.11 15,12.05 15,12A3,3 0 0,0 12,9C11.94,9 11.89,9 11.83,9M7.53,9.8L9.08,11.35C9.03,11.56 9,11.77 9,12A3,3 0 0,0 12,15C12.22,15 12.44,14.97 12.65,14.92L14.2,16.47C13.53,16.8 12.79,17 12,17A5,5 0 0,1 7,12C7,11.21 7.2,10.47 7.53,9.8M2,4.27L4.28,6.55L4.73,7C3.08,8.3 1.78,10 1,12C2.73,16.39 7,19.5 12,19.5C13.55,19.5 15.03,19.2 16.38,18.66L16.81,19.08L19.73,22L21,20.73L3.27,3M12,7A5,5 0 0,1 17,12C17,12.64 16.87,13.26 16.64,13.82L19.57,16.75C21.07,15.5 22.27,13.86 23,12C21.27,7.61 17,4.5 12,4.5C10.6,4.5 9.26,4.75 8,5.2L10.17,7.35C10.74,7.13 11.35,7 12,7Z"
-                                                          Fill="#FFE2E8F0"
-                                                          Stretch="Uniform"
-                                                          HorizontalAlignment="Center"
-                                                          VerticalAlignment="Center" />
-                                                    <Line X1="4" Y1="4" X2="24" Y2="24" Stroke="#FF60A5FA" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                                                </Grid>
-                                            </Grid>
-                                        </Border>
-                                    </Viewbox>
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="bg" Property="Background" Value="#2CFFFFFF" />
-                                    </Trigger>
-                                    <Trigger Property="IsPressed" Value="True">
-                                        <Setter TargetName="bg" Property="Opacity" Value="0.72" />
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Button.Template>
-                    </Button>
                 </StackPanel>
 
                 <!-- Divider 1 -->
@@ -365,10 +269,7 @@
                                       PreviewMouseLeftButtonUp="OnItemMouseUp"
                                       MouseEnter="OnItemMouseEnter"
                                       MouseLeave="OnItemMouseLeave"
-                                      MouseRightButtonUp="OnItemRightClick"
-                                      AllowDrop="True"
-                                      DragOver="OnItemDragOver"
-                                      Drop="OnItemDrop">
+                                      MouseRightButtonUp="OnItemRightClick">
                                     <Grid.RenderTransform>
                                         <TransformGroup>
                                             <ScaleTransform x:Name="ItemScale" ScaleX="1" ScaleY="1" />

@@ -6,7 +6,11 @@ namespace DockWindows.Native;
 internal static class NativeMethods
 {
     // Window Styles & Extended Styles
+    public const int GWL_STYLE = -16;
     public const int GWL_EXSTYLE = -20;
+    public const nint WS_CAPTION = 0x00C00000;
+    public const nint WS_THICKFRAME = 0x00040000;
+    public const nint WS_MAXIMIZE = 0x01000000;
     public const nint WS_EX_TOOLWINDOW = 0x00000080;
     public const nint WS_EX_NOACTIVATE = 0x08000000;
     public const nint WS_EX_APPWINDOW = 0x00040000;
@@ -20,13 +24,35 @@ internal static class NativeMethods
 
     // Window Messages
     public const int WM_ACTIVATE = 0x0006;
+    public const int WM_SETTINGCHANGE = 0x001A;
     public const int WM_MOUSEACTIVATE = 0x0021;
+    public const int WM_DISPLAYCHANGE = 0x007E;
+    public const int WM_LBUTTONDOWN = 0x0201;
+    public const int WM_LBUTTONDBLCLK = 0x0203;
     public const int WM_HOTKEY = 0x0312;
+
+    // SystemParametersInfo Actions
+    public const nint SPI_SETWORKAREA = 0x002F;
+
+    // SetWindowPos Flags & Special Handles
+    public static readonly nint HWND_TOPMOST = new(-1);
+    public const uint SWP_NOSIZE = 0x0001;
+    public const uint SWP_NOMOVE = 0x0002;
+    public const uint SWP_NOACTIVATE = 0x0010;
+
+    // AppBar Messages & States
+    public const uint ABM_GETSTATE = 0x00000004;
+    public const uint ABM_GETTASKBARPOS = 0x00000005;
+    public const uint ABM_SETSTATE = 0x0000000A;
+    public const uint ABS_AUTOHIDE = 0x00000001;
+    public const uint ABS_ALWAYSONTOP = 0x00000002;
 
     // GetAncestor Flags
     public const uint GA_ROOT = 2;
+    public const uint GA_ROOTOWNER = 3;
 
     // DWM Attributes
+    public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
     public const int DWMWA_CLOAKED = 14;
     public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
@@ -139,6 +165,17 @@ internal static class NativeMethods
         }
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct APPBARDATA
+    {
+        public int cbSize;
+        public nint hWnd;
+        public uint uCallbackMessage;
+        public uint uEdge;
+        public RECT rc;
+        public nint lParam;
+    }
+
     public delegate bool EnumWindowsProc(nint hWnd, nint lParam);
 
     // DWM
@@ -150,6 +187,9 @@ internal static class NativeMethods
 
     [DllImport("dwmapi.dll")]
     public static extern int DwmGetWindowAttribute(nint hWnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmGetWindowAttribute(nint hWnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
 
     // User32
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
@@ -192,11 +232,23 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsZoomed(nint hWnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SetWindowPos(nint hWnd, nint hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool IsWindow(nint hWnd);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool ShowWindow(nint hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool BringWindowToTop(nint hWnd);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -301,6 +353,9 @@ internal static class NativeMethods
     public static extern bool DeleteObject(nint hObject);
 
     // Shell32
+    [DllImport("shell32.dll")]
+    public static extern nuint SHAppBarMessage(uint dwMessage, ref APPBARDATA pData);
+
     [DllImport("shell32.dll")]
     public static extern int SHQueryUserNotificationState(out QUERY_USER_NOTIFICATION_STATE pquns);
 
@@ -467,8 +522,46 @@ internal static class NativeMethods
         return hr == 0 && cloaked != 0;
     }
 
+    public static bool TryGetVisibleWindowRect(nint hWnd, out RECT rect)
+    {
+        if (DwmGetWindowAttribute(hWnd, DWMWA_EXTENDED_FRAME_BOUNDS, out rect, Marshal.SizeOf<RECT>()) == 0
+            && rect.Width > 0 && rect.Height > 0)
+        {
+            return true;
+        }
+        return GetWindowRect(hWnd, out rect);
+    }
+
+    public static void EnsureTopmostNoActivate(nint hWnd)
+    {
+        if (hWnd != 0)
+        {
+            SetWindowPos(hWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+    }
+
+    public static nint GetRootOwnerOrSelf(nint hWnd)
+    {
+        if (hWnd == 0)
+        {
+            return 0;
+        }
+        nint root = GetAncestor(hWnd, GA_ROOT);
+        nint candidate = root != 0 ? root : hWnd;
+        if (GetParent(candidate) != 0)
+        {
+            nint rootOwner = GetAncestor(candidate, GA_ROOTOWNER);
+            if (rootOwner != 0 && IsWindow(rootOwner))
+            {
+                return rootOwner;
+            }
+        }
+        return candidate;
+    }
+
     public static bool MinimizeWindow(nint hWnd)
     {
+        hWnd = GetRootOwnerOrSelf(hWnd);
         if (hWnd == 0 || !IsWindow(hWnd) || IsIconic(hWnd))
         {
             return false;
@@ -493,22 +586,39 @@ internal static class NativeMethods
             ShowWindow(hWnd, SW_SHOW);
         }
 
+        BringWindowToTop(hWnd);
+        if (SetForegroundWindow(hWnd))
+        {
+            return;
+        }
+
         nint foreground = GetForegroundWindow();
         uint currentThread = GetCurrentThreadId();
         uint foregroundThread = foreground != 0 ? GetWindowThreadProcessId(foreground, out _) : 0;
+        uint targetThread = GetWindowThreadProcessId(hWnd, out _);
 
-        bool attached = false;
+        bool attachedFg = false;
+        bool attachedTarget = false;
         try
         {
             if (foregroundThread != 0 && foregroundThread != currentThread)
             {
-                attached = AttachThreadInput(currentThread, foregroundThread, true);
+                attachedFg = AttachThreadInput(currentThread, foregroundThread, true);
             }
+            if (targetThread != 0 && targetThread != currentThread && targetThread != foregroundThread)
+            {
+                attachedTarget = AttachThreadInput(currentThread, targetThread, true);
+            }
+            BringWindowToTop(hWnd);
             SetForegroundWindow(hWnd);
         }
         finally
         {
-            if (attached)
+            if (attachedTarget)
+            {
+                AttachThreadInput(currentThread, targetThread, false);
+            }
+            if (attachedFg)
             {
                 AttachThreadInput(currentThread, foregroundThread, false);
             }

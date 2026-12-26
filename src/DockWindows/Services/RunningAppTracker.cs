@@ -43,24 +43,70 @@ public sealed class RunningAppTracker : IDisposable
     public void Stop() => _timer.Stop();
 
     public nint GetRunningWindow(string itemId)
-        => _matchedHwnds.TryGetValue(itemId, out nint hWnd) && NativeMethods.IsWindow(hWnd) ? hWnd : 0;
+        => _matchedHwnds.TryGetValue(itemId, out nint hWnd)
+           && NativeMethods.IsWindow(hWnd)
+           && NativeMethods.IsWindowVisible(hWnd)
+           && !NativeMethods.IsWindowCloaked(hWnd)
+            ? hWnd
+            : 0;
+
+    internal static bool IsEligibleTopmostNormalWindowStyle(nint exStyle)
+        => (exStyle & (NativeMethods.WS_EX_TOOLWINDOW | NativeMethods.WS_EX_NOACTIVATE)) == 0;
 
     public bool DoesWindowMatchItem(DockItem item, nint hWnd)
+        => DoesWindowMatchItem(item, hWnd, out _);
+
+    public bool DoesWindowMatchItem(DockItem item, nint hWnd, out nint matchedWindow)
     {
+        matchedWindow = 0;
         if (hWnd == 0)
         {
             return false;
         }
-        nint root = NativeMethods.GetAncestor(hWnd, NativeMethods.GA_ROOT);
-        if (root != 0)
-        {
-            hWnd = root;
-        }
-        if (!NativeMethods.IsWindow(hWnd))
+        hWnd = NativeMethods.GetRootOwnerOrSelf(hWnd);
+        if (hWnd == 0 || !NativeMethods.IsWindow(hWnd))
         {
             return false;
         }
-        return TryDescribeWindow(hWnd, null, out var entry) && MatchesWindow(item, entry);
+        if (TryDescribeWindow(hWnd, null, out var entry, allowEmptyTitle: item.Kind == EntryKind.App)
+            && MatchesWindow(item, entry))
+        {
+            matchedWindow = entry.Hwnd;
+            return true;
+        }
+        return false;
+    }
+
+    public nint FindTopmostNormalWindow()
+    {
+        nint found = 0;
+        NativeMethods.EnumWindows((hWnd, lParam) =>
+        {
+            if (NativeMethods.IsIconic(hWnd))
+            {
+                return true;
+            }
+            nint exStyle = NativeMethods.GetWindowLongPtr(hWnd, NativeMethods.GWL_EXSTYLE);
+            if (!IsEligibleTopmostNormalWindowStyle(exStyle))
+            {
+                return true;
+            }
+            if (!TryDescribeWindow(hWnd, null, out _))
+            {
+                return true;
+            }
+            if (AppLauncherService.IsNeutralForegroundClass(NativeMethods.GetWindowClassName(hWnd)))
+            {
+                return true;
+            }
+            if (!NativeMethods.TryGetVisibleWindowRect(hWnd, out var r) || r.Width < 120 || r.Height < 80)
+            {
+                return true;
+            }
+            found = hWnd;
+            return false;
+        }, 0);
+        return found;
     }
 
     public nint FindRunningWindowLive(DockItem item)
@@ -234,7 +280,8 @@ public sealed class RunningAppTracker : IDisposable
     private bool TryDescribeWindow(
         nint hWnd,
         Dictionary<uint, string>? pidPathCache,
-        out RunningWindowEntry entry)
+        out RunningWindowEntry entry,
+        bool allowEmptyTitle = false)
     {
         entry = null!;
         if (!NativeMethods.IsWindowVisible(hWnd) || NativeMethods.IsWindowCloaked(hWnd))
@@ -260,7 +307,7 @@ public sealed class RunningAppTracker : IDisposable
         }
 
         string title = NativeMethods.GetWindowTitle(hWnd);
-        if (string.IsNullOrWhiteSpace(title))
+        if (!allowEmptyTitle && string.IsNullOrWhiteSpace(title))
         {
             return false;
         }

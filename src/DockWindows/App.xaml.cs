@@ -137,7 +137,9 @@ public partial class App : Application
                 {
                     _tracker.Refresh();
                 }
-            }));
+            }),
+            restingDockBoundsPxProvider: () => _dockWindow.GetRestingDockBoundsPx(),
+            taskbarInsetChanged: insetPx => Dispatcher.Invoke(() => _dockWindow.SetLiveTaskbarInsetPx(insetPx)));
 
         WireEvents();
 
@@ -227,6 +229,7 @@ public partial class App : Application
             DwmGlassHelper.UpdateGlassBackdrop(_dockWindow, GlassBackdropStyle.Blur, 0.0);
             DwmGlassHelper.UpdateGlassBackdrop(_dockWindow, GlassBackdropStyle.Acrylic, 0.0);
             DwmGlassHelper.UpdateGlassBackdrop(_dockWindow, _settings.BackdropStyle, _settings.DockOpacity);
+            DwmGlassHelper.UpdateDockWindowBackdrop(_dockWindow, _settings.BackdropStyle, _settings.DockShape, _settings.DockOpacity);
 
             _systemHubPopupWindow.SetSystemItems(_systemHubItems);
             _hotkeys.Attach(_dockWindow.Handle);
@@ -290,54 +293,58 @@ public partial class App : Application
             double? lockedThickness = null;
             double? prevIconSize = null;
 
-            foreach (var density in new[] { DockDensity.Compact, DockDensity.Standard, DockDensity.Comfortable })
+            foreach (var shape in new[] { DockShapeStyle.RoundedRect, DockShapeStyle.Capsule, DockShapeStyle.BottomLine })
             {
-                prevIconSize = null;
-                foreach (double scalePct in new[] { 55.0, 78.0 })
+                foreach (var density in new[] { DockDensity.Compact, DockDensity.Standard, DockDensity.Comfortable })
                 {
-                    var probe = _settings.Clone();
-                    probe.DockEdge = edge;
-                    probe.DockDensity = density;
-                    probe.DockBarSize = 68;
-                    probe.DockIconScalePercent = scalePct;
-                    _dockWindow.ApplySettings(probe);
-                    _dockWindow.UpdateLayout();
-
-                    double thickness = isVertical
-                        ? _dockWindow.DockRootBorder.ActualWidth
-                        : _dockWindow.DockRootBorder.ActualHeight;
-                    if (Math.Abs(thickness - 68.0) > 1.0)
+                    prevIconSize = null;
+                    foreach (double scalePct in new[] { 55.0, 78.0 })
                     {
-                        throw new InvalidOperationException(
-                            $"Dock thickness changed on {edge}/{density}/{scalePct}%: expected 68, got {thickness:F2}.");
-                    }
-                    lockedThickness ??= thickness;
-                    if (Math.Abs(thickness - lockedThickness.Value) > 0.5)
-                    {
-                        throw new InvalidOperationException(
-                            $"Dock thickness varied across density/scale on {edge}/{density}/{scalePct}%: {lockedThickness:F2} vs {thickness:F2}.");
-                    }
+                        var probe = _settings.Clone();
+                        probe.DockEdge = edge;
+                        probe.DockShape = shape;
+                        probe.DockDensity = density;
+                        probe.DockBarSize = 68;
+                        probe.DockIconScalePercent = scalePct;
+                        _dockWindow.ApplySettings(probe);
+                        _dockWindow.UpdateLayout();
 
-                    if (prevIconSize.HasValue && _dockWindow.IconSize <= prevIconSize.Value)
-                    {
-                        throw new InvalidOperationException(
-                            $"Dock icon size did not grow from 55% to 78% on {edge}/{density}.");
-                    }
-                    prevIconSize = _dockWindow.IconSize;
-
-                    double expected = isVertical
-                        ? _dockWindow.DockRootBorder.ActualWidth / 2.0
-                        : _dockWindow.DockRootBorder.ActualHeight / 2.0;
-
-                    foreach (var el in targets)
-                    {
-                        Point center = el.TransformToAncestor(_dockWindow.DockRootBorder)
-                            .Transform(new Point(el.ActualWidth / 2.0, el.ActualHeight / 2.0));
-                        double actual = isVertical ? center.X : center.Y;
-                        if (Math.Abs(actual - expected) > 1.0)
+                        double thickness = isVertical
+                            ? _dockWindow.DockRootBorder.ActualWidth
+                            : _dockWindow.DockRootBorder.ActualHeight;
+                        if (Math.Abs(thickness - 68.0) > 1.0)
                         {
                             throw new InvalidOperationException(
-                                $"Dock centering check failed for {el.Name} on {edge}/{density}/{scalePct}%: expected {expected:F2}, got {actual:F2}.");
+                                $"Dock thickness changed on {edge}/{shape}/{density}/{scalePct}%: expected 68, got {thickness:F2}.");
+                        }
+                        lockedThickness ??= thickness;
+                        if (Math.Abs(thickness - lockedThickness.Value) > 0.5)
+                        {
+                            throw new InvalidOperationException(
+                                $"Dock thickness varied across shape/density/scale on {edge}/{shape}/{density}/{scalePct}%: {lockedThickness:F2} vs {thickness:F2}.");
+                        }
+
+                        if (prevIconSize.HasValue && _dockWindow.IconSize <= prevIconSize.Value)
+                        {
+                            throw new InvalidOperationException(
+                                $"Dock icon size did not grow from 55% to 78% on {edge}/{shape}/{density}.");
+                        }
+                        prevIconSize = _dockWindow.IconSize;
+
+                        double expected = isVertical
+                            ? _dockWindow.DockRootBorder.ActualWidth / 2.0
+                            : _dockWindow.DockRootBorder.ActualHeight / 2.0;
+
+                        foreach (var el in targets)
+                        {
+                            Point center = el.TransformToAncestor(_dockWindow.DockRootBorder)
+                                .Transform(new Point(el.ActualWidth / 2.0, el.ActualHeight / 2.0));
+                            double actual = isVertical ? center.X : center.Y;
+                            if (Math.Abs(actual - expected) > 1.0)
+                            {
+                                throw new InvalidOperationException(
+                                    $"Dock centering check failed for {el.Name} on {edge}/{shape}/{density}/{scalePct}%: expected {expected:F2}, got {actual:F2}.");
+                            }
                         }
                     }
                 }
@@ -349,15 +356,18 @@ public partial class App : Application
     {
         _systemHubPopupWindow.LaunchItemRequested += (item, forceNew, runAsAdmin) =>
             HandleLaunchItem(item, forceNew, runAsAdmin);
+        _systemHubPopupWindow.DesktopIconsToggleRequested += ToggleDesktopIcons;
+        _systemHubPopupWindow.TaskbarAutoHideToggleRequested += ToggleTaskbarAutoHide;
+        _systemHubPopupWindow.RefreshStatesRequested += () => SyncSystemHubToggleStates();
 
-        _dockWindow.DesktopIconsToggleRequested += ToggleDesktopIcons;
         _dockWindow.LaunchpadRequested += ToggleLaunchpad;
         _dockWindow.SettingsRequested += OpenSettings;
         _dockWindow.LaunchItemRequested += (item, forceNew, runAsAdmin, allowToggleMinimize, prevFg) =>
             HandleLaunchItem(item, forceNew, runAsAdmin, allowToggleMinimize, prevFg);
         _dockWindow.UnpinRequested += HandleUnpinItem;
         _dockWindow.EditItemRequested += item => OpenItemEditDialog(item, isNew: false);
-        _dockWindow.ExternalFilesDropped += files => HandleExternalFilesDropped(files, pinToDock: true);
+        _dockWindow.ExternalFilesDropped += (files, insertIndex) =>
+            HandleExternalFilesDropped(files, pinToDock: true, insertIndex: insertIndex);
         _dockWindow.ReorderCompleted += HandleDockReorder;
         _dockWindow.BusyStateChanged += busy =>
         {
@@ -493,7 +503,7 @@ public partial class App : Application
         {
             _desktopIcons.SetIconsVisible(!_settings.HideDesktopIcons);
             _tray?.UpdateDesktopIconsMenuState(_settings.HideDesktopIcons);
-            _dockWindow.UpdateDesktopIconsHiddenState(_settings.HideDesktopIcons);
+            SyncSystemHubToggleStates();
             _settingsWindow?.SyncDesktopIconsCheckbox(_settings.HideDesktopIcons);
         }
     }
@@ -533,11 +543,12 @@ public partial class App : Application
         _storage!.SaveCatalog(_catalog);
     }
 
-    private void HandleExternalFilesDropped(string[] paths, bool pinToDock)
+    private void HandleExternalFilesDropped(string[] paths, bool pinToDock, int? insertIndex = null)
     {
         int addedNewCount = 0;
         int pinnedExistingCount = 0;
         int nextOrder = _catalog.Items.Where(i => i.IsPinnedToDock).Select(i => i.DockOrder).DefaultIfEmpty(-1).Max() + 1;
+        var newlyPinned = new List<DockItem>();
 
         foreach (string path in paths)
         {
@@ -558,11 +569,24 @@ public partial class App : Application
             {
                 targetItem.Icon = _iconService.GetIcon(targetItem);
                 addedNewCount++;
+                if (pinToDock)
+                {
+                    newlyPinned.Add(targetItem);
+                }
             }
             else if (pinnedExisting)
             {
                 pinnedExistingCount++;
+                if (pinToDock)
+                {
+                    newlyPinned.Add(targetItem);
+                }
             }
+        }
+
+        if (pinToDock && insertIndex.HasValue && newlyPinned.Count > 0)
+        {
+            AppScannerService.ApplyPinnedInsertionOrder(_catalog.Items, newlyPinned, insertIndex);
         }
 
         if (addedNewCount > 0 || pinnedExistingCount > 0)
@@ -735,9 +759,25 @@ public partial class App : Application
         _settings.HideDesktopIcons = !_settings.HideDesktopIcons;
         _desktopIcons.SetIconsVisible(!_settings.HideDesktopIcons);
         _tray?.UpdateDesktopIconsMenuState(_settings.HideDesktopIcons);
-        _dockWindow.UpdateDesktopIconsHiddenState(_settings.HideDesktopIcons);
+        SyncSystemHubToggleStates();
         _settingsWindow?.SyncDesktopIconsCheckbox(_settings.HideDesktopIcons);
         _storage!.SaveSettings(_settings);
+    }
+
+    private void ToggleTaskbarAutoHide()
+    {
+        bool next = !MonitorHelper.IsTaskbarAutoHideEnabled();
+        bool actual = MonitorHelper.SetTaskbarAutoHide(next);
+        _dockWindow.SetLiveTaskbarInsetPx(0);
+        _dockWindow.Reposition();
+        SyncSystemHubToggleStates(actual);
+    }
+
+    private void SyncSystemHubToggleStates(bool? knownTaskbarAutoHide = null)
+    {
+        _systemHubPopupWindow.UpdateToggleStates(
+            _settings.HideDesktopIcons,
+            knownTaskbarAutoHide ?? MonitorHelper.IsTaskbarAutoHideEnabled());
     }
 
     private (bool Success, string Message) TryApplyHotkeys(string launchpadHotkey, string dockHotkey, bool showWarningBalloon)

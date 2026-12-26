@@ -14,9 +14,14 @@ public static class DwmGlassHelper
     private sealed class BackdropStateBox
     {
         public GlassBackdropStyle Style { get; set; }
+        public bool AccentDisabled { get; set; }
+        public int CornerPreference { get; set; } = -1;
     }
 
     private static readonly ConditionalWeakTable<Window, BackdropStateBox> AppliedStyles = new();
+
+    internal static bool UsesNativeDwmBackdrop(DockShapeStyle shape)
+        => shape == DockShapeStyle.RoundedRect;
 
     internal static bool IsWindows11OrGreater => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
     internal static bool SupportsImmersiveDarkMode => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041);
@@ -42,7 +47,8 @@ public static class DwmGlassHelper
         bool isToolWindow = true,
         bool noActivate = false,
         int borderColorBgr = NativeMethods.DWMWA_COLOR_NONE,
-        bool roundCorners = true)
+        bool roundCorners = true,
+        bool applyInitialAccent = true)
     {
         window.WindowStyle = WindowStyle.None;
         window.AllowsTransparency = false;
@@ -121,7 +127,34 @@ public static class DwmGlassHelper
                 NativeMethods.DwmSetWindowAttribute(hWnd, NativeMethods.DWMWA_SYSTEMBACKDROP_TYPE, ref backdrop, sizeof(int));
             }
 
-            UpdateGlassBackdrop(window, style, opacity);
+            int appliedCornerPref = roundCorners ? NativeMethods.DWMWCP_ROUND : 1;
+            if (applyInitialAccent)
+            {
+                UpdateGlassBackdrop(window, style, opacity);
+                if (AppliedStyles.TryGetValue(window, out var box))
+                {
+                    box.CornerPreference = appliedCornerPref;
+                }
+            }
+            else
+            {
+                GlassBackdropStyle effectiveStyle = ResolveEffectiveBackdropStyle(style, SupportsAcrylicComposition);
+                if (AppliedStyles.TryGetValue(window, out var box))
+                {
+                    box.Style = effectiveStyle;
+                    box.AccentDisabled = true;
+                    box.CornerPreference = appliedCornerPref;
+                }
+                else
+                {
+                    AppliedStyles.Add(window, new BackdropStateBox
+                    {
+                        Style = effectiveStyle,
+                        AccentDisabled = true,
+                        CornerPreference = appliedCornerPref
+                    });
+                }
+            }
         }
 
         if (new WindowInteropHelper(window).Handle != 0)
@@ -131,6 +164,57 @@ public static class DwmGlassHelper
         else
         {
             window.SourceInitialized += (_, _) => ApplyHandleStyles();
+        }
+    }
+
+    public static void UpdateDockWindowBackdrop(
+        Window window,
+        GlassBackdropStyle style,
+        DockShapeStyle shape,
+        double opacity)
+    {
+        nint hWnd = new WindowInteropHelper(window).Handle;
+        if (hWnd == 0)
+        {
+            return;
+        }
+
+        if (!AppliedStyles.TryGetValue(window, out var stateBox))
+        {
+            stateBox = new BackdropStateBox { Style = ResolveEffectiveBackdropStyle(style, SupportsAcrylicComposition) };
+            AppliedStyles.Add(window, stateBox);
+        }
+
+        if (UsesNativeDwmBackdrop(shape))
+        {
+            if (IsWindows11OrGreater && stateBox.CornerPreference != NativeMethods.DWMWCP_ROUND)
+            {
+                int corner = NativeMethods.DWMWCP_ROUND;
+                NativeMethods.DwmSetWindowAttribute(hWnd, NativeMethods.DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
+                stateBox.CornerPreference = NativeMethods.DWMWCP_ROUND;
+            }
+            UpdateGlassBackdrop(window, style, opacity);
+        }
+        else
+        {
+            if (IsWindows11OrGreater && stateBox.CornerPreference != 1)
+            {
+                int corner = 1; // DWMWCP_DONOTROUND
+                NativeMethods.DwmSetWindowAttribute(hWnd, NativeMethods.DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
+                stateBox.CornerPreference = 1;
+            }
+            if (!stateBox.AccentDisabled)
+            {
+                ApplyAccentPolicy(hWnd, new NativeMethods.AccentPolicy
+                {
+                    AccentState = NativeMethods.ACCENT_DISABLED
+                });
+                // Win11 DWM drops the glass sheet when transitioning from WCA accents
+                // (especially ACCENT_ENABLE_TRANSPARENTGRADIENT) to ACCENT_DISABLED and
+                // renders alpha=0 pixels solid black; cycling MARGINS forces a clean rebuild.
+                ReextendGlassFrame(hWnd);
+                stateBox.AccentDisabled = true;
+            }
         }
     }
 
@@ -151,7 +235,7 @@ public static class DwmGlassHelper
         GlassBackdropStyle effectiveStyle = ResolveEffectiveBackdropStyle(style, SupportsAcrylicComposition);
 
         bool hasPrevious = AppliedStyles.TryGetValue(window, out var stateBox);
-        if (hasPrevious && stateBox!.Style == effectiveStyle)
+        if (hasPrevious && !stateBox!.AccentDisabled && stateBox.Style == effectiveStyle)
         {
             // Tint opacity is driven cleanly by the WPF overlay brush in all three modes,
             // so skip redundant DWM composition calls while dragging the slider.
@@ -166,6 +250,7 @@ public static class DwmGlassHelper
                 AccentState = NativeMethods.ACCENT_DISABLED
             });
             stateBox!.Style = effectiveStyle;
+            stateBox.AccentDisabled = false;
         }
         else
         {
@@ -198,6 +283,20 @@ public static class DwmGlassHelper
         ApplyAccentPolicy(hWnd, accent);
     }
 
+    private static void ReextendGlassFrame(nint hWnd)
+    {
+        var reset = new NativeMethods.MARGINS();
+        NativeMethods.DwmExtendFrameIntoClientArea(hWnd, ref reset);
+        var full = new NativeMethods.MARGINS
+        {
+            cxLeftWidth = -1,
+            cxRightWidth = -1,
+            cyTopHeight = -1,
+            cyBottomHeight = -1
+        };
+        NativeMethods.DwmExtendFrameIntoClientArea(hWnd, ref full);
+    }
+
     private static void ApplyAccentPolicy(nint hWnd, NativeMethods.AccentPolicy accent)
     {
         int size = Marshal.SizeOf<NativeMethods.AccentPolicy>();
@@ -221,6 +320,31 @@ public static class DwmGlassHelper
         {
             Marshal.FreeHGlobal(ptr);
         }
+    }
+
+    public static Brush CreateDockOverlayBrush(
+        GlassBackdropStyle style,
+        DockShapeStyle shape,
+        double opacity,
+        byte r = 28,
+        byte g = 30,
+        byte b = 38)
+    {
+        if (shape == DockShapeStyle.BottomLine)
+        {
+            return Brushes.Transparent;
+        }
+        if (shape == DockShapeStyle.Capsule)
+        {
+            double clamped = Math.Clamp(opacity, 0.0, 0.90);
+            if (clamped <= 0.005)
+            {
+                return Brushes.Transparent;
+            }
+            double capsuleOpacity = style == GlassBackdropStyle.Clear ? clamped : Math.Max(clamped, 0.14);
+            return CreateOverlayBrush(style, Math.Clamp(capsuleOpacity, 0.0, 0.90), r, g, b);
+        }
+        return CreateOverlayBrush(style, opacity, r, g, b);
     }
 
     public static Brush CreateOverlayBrush(
