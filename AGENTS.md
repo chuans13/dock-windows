@@ -28,7 +28,7 @@
 | `README.md` | 用户与开发者说明文档 |
 | `.github/workflows/release.yml` | 推送 `v*` 标签或手动触发的 Windows 自包含发布流水线 |
 | `src/DockWindows/App.xaml(.cs)` | 应用启动、单实例互斥、全局异常处理、服务编排、`--smoke-test` 入口 |
-| `src/DockWindows/DockWindows.csproj` | 主项目配置（当前 `<Version>1.0.0</Version>`、`InternalsVisibleTo`） |
+| `src/DockWindows/DockWindows.csproj` | 主项目配置（当前 `<Version>1.1.0</Version>`、`InternalsVisibleTo`） |
 | `src/DockWindows/app.manifest` | 应用清单（高 DPI / Windows 兼容性声明） |
 | `src/DockWindows/Assets/DockWindows.ico` | 多分辨率应用图标资产（16px–256px） |
 | `src/DockWindows/Themes/GlassStyles.xaml` | 全局毛玻璃控件样式与字体资源 |
