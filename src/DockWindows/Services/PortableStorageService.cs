@@ -392,6 +392,11 @@ public sealed class PortableStorageService
             settings.SettingsVersion = 5;
             migrated = true;
         }
+        if (parsedVersion < 6)
+        {
+            settings.SettingsVersion = 6;
+            migrated = true;
+        }
         settings.Normalize();
         return settings;
     }

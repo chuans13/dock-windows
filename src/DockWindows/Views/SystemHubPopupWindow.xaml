@@ -238,6 +238,145 @@
                     </StackPanel>
                 </Button>
             </UniformGrid>
+
+            <!-- Taskbar Replacement Mode toggle card -->
+            <Button x:Name="TaskbarReplacementToggleButton"
+                    Click="OnTaskbarReplacementToggleClick"
+                    Cursor="Hand"
+                    Margin="4,6,4,2"
+                    Background="Transparent"
+                    BorderThickness="0">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="wrap"
+                                CornerRadius="10"
+                                Background="Transparent"
+                                Padding="0">
+                            <Border x:Name="TaskbarReplacementTile"
+                                    CornerRadius="10"
+                                    Background="#14FFFFFF"
+                                    BorderBrush="#24FFFFFF"
+                                    BorderThickness="1"
+                                    Padding="12,9">
+                                <ContentPresenter Content="{TemplateBinding Content}" HorizontalAlignment="Stretch" />
+                            </Border>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="wrap" Property="Background" Value="#24FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="wrap" Property="Opacity" Value="0.78" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Button.Template>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" Width="22" Height="16" CornerRadius="3"
+                            BorderBrush="#D0FFFFFF" BorderThickness="1.4" Margin="0,0,10,0"
+                            VerticalAlignment="Center">
+                        <Border x:Name="TaskbarReplaceBar"
+                                Width="12" Height="3" CornerRadius="1.5"
+                                Background="#FF60A5FA"
+                                VerticalAlignment="Bottom"
+                                HorizontalAlignment="Center"
+                                Margin="0,0,0,1.5" />
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="替代任务栏模式"
+                                   FontFamily="{StaticResource AppFont}"
+                                   FontSize="11.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource GlassTextPrimary}" />
+                        <TextBlock Text="隐藏当前屏幕原生任务栏"
+                                   FontFamily="{StaticResource AppFont}"
+                                   FontSize="10"
+                                   Foreground="{StaticResource GlassTextMuted}" />
+                    </StackPanel>
+                    <TextBlock x:Name="TaskbarReplacementStateText"
+                               Grid.Column="2"
+                               Text="已关闭"
+                               FontFamily="{StaticResource AppFont}"
+                               FontSize="10.5"
+                               Foreground="{StaticResource GlassTextMuted}"
+                               VerticalAlignment="Center"
+                               Margin="6,0,0,0" />
+                </Grid>
+            </Button>
+
+            <Border Height="1" Background="#24FFFFFF" Margin="4,8,4,6" />
+
+            <!-- Quick recovery & exit actions -->
+            <UniformGrid Columns="2">
+                <Button x:Name="RestoreTaskbarButton"
+                        Click="OnRestoreTaskbarClick"
+                        Cursor="Hand"
+                        Margin="4,0,3,2"
+                        Background="Transparent"
+                        BorderThickness="0">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="btn"
+                                    CornerRadius="8"
+                                    Background="#18FFFFFF"
+                                    BorderBrush="#28FFFFFF"
+                                    BorderThickness="1"
+                                    Padding="6,6">
+                                <TextBlock Text="恢复任务栏"
+                                           FontFamily="{StaticResource AppFont}"
+                                           FontSize="11"
+                                           Foreground="{StaticResource GlassTextPrimary}"
+                                           HorizontalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="btn" Property="Background" Value="#30FFFFFF" />
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="btn" Property="Opacity" Value="0.78" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+                <Button x:Name="ExitAppButton"
+                        Click="OnExitClick"
+                        Cursor="Hand"
+                        Margin="3,0,4,2"
+                        Background="Transparent"
+                        BorderThickness="0">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="btn"
+                                    CornerRadius="8"
+                                    Background="#18FFFFFF"
+                                    BorderBrush="#28FFFFFF"
+                                    BorderThickness="1"
+                                    Padding="6,6">
+                                <TextBlock Text="退出程序"
+                                           FontFamily="{StaticResource AppFont}"
+                                           FontSize="11"
+                                           Foreground="#FFFCA5A5"
+                                           HorizontalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="btn" Property="Background" Value="#48EF4444" />
+                                    <Setter TargetName="btn" Property="BorderBrush" Value="#80FCA5A5" />
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="btn" Property="Opacity" Value="0.78" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+            </UniformGrid>
         </StackPanel>
     </Border>
 </Window>

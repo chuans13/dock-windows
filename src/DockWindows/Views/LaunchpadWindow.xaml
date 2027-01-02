@@ -90,7 +90,7 @@
                                Foreground="{StaticResource GlassTextSecondary}"
                                VerticalAlignment="Center" Margin="0,0,10,0" />
                     <Slider x:Name="IconSizeSlider" Style="{StaticResource GlassSlider}"
-                            Width="130" Minimum="32" Maximum="80" Value="48"
+                            Width="130" Minimum="32" Maximum="80"
                             ValueChanged="OnIconSizeSliderChanged" />
                 </StackPanel>
 
@@ -351,7 +351,7 @@
                                VerticalAlignment="Center" Margin="0,0,10,0" />
                     <Slider x:Name="OpacitySlider"
                             Style="{StaticResource GlassSlider}"
-                            Width="130" Minimum="0" Maximum="90" Value="18"
+                            Width="130" Minimum="0" Maximum="90"
                             ValueChanged="OnOpacitySliderChanged" />
                 </StackPanel>
             </Grid>

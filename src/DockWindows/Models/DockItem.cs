@@ -38,6 +38,10 @@ public sealed class DockItem : INotifyPropertyChanged
     private int _dockOrder;
     private string _customIconPath = string.Empty;
     private bool _isRunning;
+    private bool _isForeground;
+    private int _runningWindowCount;
+    private bool _isTransientRunning;
+    private string _runtimeGroupKey = string.Empty;
     private bool _isSelected;
     private ImageSource? _icon;
 
@@ -121,6 +125,34 @@ public sealed class DockItem : INotifyPropertyChanged
     }
 
     [JsonIgnore]
+    public bool IsForeground
+    {
+        get => _isForeground;
+        set => SetField(ref _isForeground, value);
+    }
+
+    [JsonIgnore]
+    public int RunningWindowCount
+    {
+        get => _runningWindowCount;
+        set => SetField(ref _runningWindowCount, value);
+    }
+
+    [JsonIgnore]
+    public bool IsTransientRunning
+    {
+        get => _isTransientRunning;
+        set => SetField(ref _isTransientRunning, value);
+    }
+
+    [JsonIgnore]
+    public string RuntimeGroupKey
+    {
+        get => _runtimeGroupKey;
+        set => SetField(ref _runtimeGroupKey, value);
+    }
+
+    [JsonIgnore]
     public bool IsSelected
     {
         get => _isSelected;
@@ -151,6 +183,10 @@ public sealed class DockItem : INotifyPropertyChanged
             DockOrder = DockOrder,
             CustomIconPath = CustomIconPath,
             IsRunning = IsRunning,
+            IsForeground = IsForeground,
+            RunningWindowCount = RunningWindowCount,
+            IsTransientRunning = IsTransientRunning,
+            RuntimeGroupKey = RuntimeGroupKey,
             Icon = Icon
         };
     }

@@ -48,6 +48,19 @@ internal static class Program
         Run("TaskbarToggle & DockShape: state flags, settings, backdrop routing", TestTaskbarAutoHideStateAndDockShapeSettings);
         Run("DockDragDrop: insertion slot, reorder target & pinned insertion order", TestDockDragReorderAndDropInsertion);
         Run("Launcher: foreground tracker, neutral class fallback & Z-order filter", TestDockAppToggleMinimizeRobustness);
+        Run("Settings: v5 -> v6 migration & effective taskbar flags", TestSettingsV6MigrationAndFlags);
+        Run("TaskbarVisibility: monitor rect matching & guard state machine", TestTaskbarVisibilityGuard);
+        Run("RunningAppTracker: taskbar window eligibility & app grouping", TestRunningAppEligibilityAndGrouping);
+        Run("WindowPreview: DWM thumbnail aspect-fit destination rect", TestThumbnailDestRectFit);
+        Run("Native: SendInput INPUT struct size matches platform ABI", TestSendInputStructSize);
+        Run("SystemStatus: clock formatting, volume clamp & audio labels", TestSystemStatusHelpers);
+        Run("TrayProxy: shell chrome button filtering & catalog icon matching", TestTrayProxyHelpers);
+        Run("TaskbarVisibility: shell action grace period evaluation", TestTaskbarGracePeriod);
+        Run("ShellTrayHost: SHELLTRAYDATA 32/64-bit parsing & v3/v4 callback args", TestShellTrayHostParsing);
+        Run("Occlusion: AlwaysAutoHide hides on empty desktop & blocks edge reveal in fullscreen", TestAlwaysAutoHideBehavior);
+        Run("StartMenu: shell flyout classifiers & lift-above-dock rect math", TestStartMenuToggleAndLiftMath);
+        Run("DockPopup: anchor merges button axis with dock outer edge", TestPopupAnchorMerge);
+        Run("Launchpad: opacity/icon size persistence & SettingsWindow sync merge", TestLaunchpadSettingsPersistenceAndSync);
 
         Console.WriteLine($"\nSummary: {_passed} passed, {_failed} failed.");
         return _failed == 0 ? 0 : 1;
@@ -193,7 +206,7 @@ internal static class Program
             File.WriteAllText(storage.SettingsPath, v1Settings);
 
             var migrated = storage.LoadSettings();
-            AssertEqual(5, migrated.SettingsVersion, "SettingsVersion should migrate through v2/v3/v4 to 5");
+            AssertEqual(6, migrated.SettingsVersion, "SettingsVersion should migrate through v2/v3/v4/v5 to 6");
             AssertEqual(GlassBackdropStyle.Clear, migrated.BackdropStyle, "Legacy settings should migrate to Clear");
             Assert(Math.Abs(migrated.DockOpacity - 0.12) < 0.001, "Legacy DockOpacity > 0.25 should migrate to 0.12");
             Assert(Math.Abs(migrated.LaunchpadOpacity - 0.18) < 0.001, "Legacy LaunchpadOpacity > 0.25 should migrate to 0.18");
@@ -407,7 +420,7 @@ internal static class Program
             """;
             File.WriteAllText(storage.SettingsPath, v2Json);
             var migratedV2 = storage.LoadSettings();
-            AssertEqual(5, migratedV2.SettingsVersion, "v2 should migrate to v5");
+            AssertEqual(6, migratedV2.SettingsVersion, "v2 should migrate to v6");
             AssertEqual(84.0, migratedV2.DockBarSize, "v2 dockBarSize should persist");
             AssertEqual(DockDensity.Comfortable, migratedV2.DockDensity, "v2 dockBarSize=84 & icon=44 should migrate to Comfortable");
 
@@ -424,7 +437,7 @@ internal static class Program
             """;
             File.WriteAllText(storage.SettingsPath, v3Json);
             var migratedV3 = storage.LoadSettings();
-            AssertEqual(5, migratedV3.SettingsVersion, "v3 should migrate to v5");
+            AssertEqual(6, migratedV3.SettingsVersion, "v3 should migrate to v6");
             AssertEqual(64.0, migratedV3.DockBarSize, "v3 icon=44 should migrate to bar=64");
             AssertEqual(DockDensity.Compact, migratedV3.DockDensity, "v3 padding=8/spacing=4 should migrate to Compact");
 
@@ -441,7 +454,7 @@ internal static class Program
             """;
             File.WriteAllText(storage.SettingsPath, v4Json);
             var migratedV4 = storage.LoadSettings();
-            AssertEqual(5, migratedV4.SettingsVersion, "v4 should migrate to v5");
+            AssertEqual(6, migratedV4.SettingsVersion, "v4 should migrate to v6");
             AssertEqual(70.0, migratedV4.DockBarSize, "v4 icon=50 should migrate to bar=70");
             AssertEqual(StartupMode.Standard, migratedV4.StartupMode, "v4 launchAtStartup=true should migrate to Standard");
         });
@@ -1409,5 +1422,374 @@ internal static class Program
         {
             System.Runtime.InteropServices.Marshal.ReleaseComObject(obj);
         }
+    }
+
+    private static void TestSettingsV6MigrationAndFlags()
+    {
+        WithTempDir(dir =>
+        {
+            var storage = new PortableStorageService(dir);
+            string v5Json = """
+            {
+              "settingsVersion": 5,
+              "dockBarSize": 64,
+              "dockIconScalePercent": 68,
+              "backdropStyle": "Clear",
+              "dockOpacity": 0.12
+            }
+            """;
+            File.WriteAllText(storage.SettingsPath, v5Json);
+            var s = storage.LoadSettings();
+            AssertEqual(6, s.SettingsVersion, "v5 should migrate to v6");
+            Assert(!s.TaskbarReplacementMode, "TaskbarReplacementMode should default false");
+            Assert(s.RestoreTaskbarOnExit, "RestoreTaskbarOnExit should default true");
+            Assert(!s.EffectiveShowUnpinnedRunningApps, "EffectiveShowUnpinnedRunningApps should default false");
+            Assert(!s.EffectiveShowWindowThumbnails, "EffectiveShowWindowThumbnails should default false");
+            AssertEqual("Ctrl+Alt+Shift+T", s.RestoreTaskbarHotkey, "RestoreTaskbarHotkey default mismatch");
+
+            s.TaskbarReplacementMode = true;
+            Assert(s.EffectiveShowUnpinnedRunningApps, "Replacement mode must enable unpinned running apps");
+            Assert(s.EffectiveShowWindowThumbnails, "Replacement mode must enable window thumbnails");
+
+            s.TaskbarReplacementMode = false;
+            s.ShowUnpinnedRunningApps = true;
+            Assert(s.EffectiveShowUnpinnedRunningApps, "Coexistence sub-toggle should enable unpinned apps");
+            Assert(!s.EffectiveShowWindowThumbnails, "Thumbnails toggle should remain independent in coexistence mode");
+
+            s.RestoreTaskbarHotkey = "  ";
+            s.Normalize();
+            AssertEqual("Ctrl+Alt+Shift+T", s.RestoreTaskbarHotkey, "Blank RestoreTaskbarHotkey should normalize to default");
+        });
+    }
+
+    private static void TestTaskbarVisibilityGuard()
+    {
+        var mon1 = new Rect(0, 0, 1920, 1080);
+        var mon2 = new Rect(1920, 0, 2560, 1440);
+        Assert(TaskbarVisibilityService.IsRectOnMonitor(new Rect(0, 1032, 1920, 48), mon1), "Primary taskbar rect should match monitor 1");
+        Assert(!TaskbarVisibilityService.IsRectOnMonitor(new Rect(0, 1032, 1920, 48), mon2), "Primary taskbar rect should not match monitor 2");
+        Assert(TaskbarVisibilityService.IsRectOnMonitor(new Rect(1920, 1392, 2560, 48), mon2), "Secondary taskbar rect should match monitor 2");
+        Assert(!TaskbarVisibilityService.IsRectOnMonitor(Rect.Empty, mon1), "Empty rect should not match monitor");
+
+        AssertEqual(TaskbarGuardDecision.RehideTarget,
+            TaskbarVisibilityService.EvaluateGuardTick(replacementEnabled: true, inTemporaryRevealGrace: false, isTargetTaskbarVisible: true, isShellFlyoutActive: false),
+            "Visible taskbar during active replacement without grace/flyout should be rehidden");
+        AssertEqual(TaskbarGuardDecision.DoNothing,
+            TaskbarVisibilityService.EvaluateGuardTick(replacementEnabled: false, inTemporaryRevealGrace: false, isTargetTaskbarVisible: true, isShellFlyoutActive: false),
+            "Disabled replacement should do nothing");
+        AssertEqual(TaskbarGuardDecision.DoNothing,
+            TaskbarVisibilityService.EvaluateGuardTick(replacementEnabled: true, inTemporaryRevealGrace: true, isTargetTaskbarVisible: true, isShellFlyoutActive: false),
+            "Grace period should skip rehide");
+        AssertEqual(TaskbarGuardDecision.DoNothing,
+            TaskbarVisibilityService.EvaluateGuardTick(replacementEnabled: true, inTemporaryRevealGrace: false, isTargetTaskbarVisible: true, isShellFlyoutActive: true),
+            "Active shell flyout should skip rehide");
+        AssertEqual(TaskbarGuardDecision.DoNothing,
+            TaskbarVisibilityService.EvaluateGuardTick(replacementEnabled: true, inTemporaryRevealGrace: false, isTargetTaskbarVisible: false, isShellFlyoutActive: false),
+            "Already hidden taskbar should do nothing");
+    }
+
+    private static void TestRunningAppEligibilityAndGrouping()
+    {
+        Assert(RunningAppTracker.IsTaskbarEligibleWindow(true, false, 0, 0, 0, "Notepad", "Untitled"),
+            "Normal top-level window should be eligible");
+        Assert(!RunningAppTracker.IsTaskbarEligibleWindow(false, false, 0, 0, 0, "Notepad", "Untitled"),
+            "Hidden window should be excluded");
+        Assert(!RunningAppTracker.IsTaskbarEligibleWindow(true, true, 0, 0, 0, "Notepad", "Untitled"),
+            "Cloaked window should be excluded");
+        Assert(!RunningAppTracker.IsTaskbarEligibleWindow(true, false, 0, 123, 0, "Dialog", "Find"),
+            "Owned dialog without WS_EX_APPWINDOW should be excluded");
+        Assert(RunningAppTracker.IsTaskbarEligibleWindow(true, false, 0, 123, NativeMethods.WS_EX_APPWINDOW, "Dialog", "Find"),
+            "Owned window with WS_EX_APPWINDOW should be eligible");
+        Assert(!RunningAppTracker.IsTaskbarEligibleWindow(true, false, 0, 0, NativeMethods.WS_EX_TOOLWINDOW, "Overlay", "Tip"),
+            "Tool window should be excluded");
+        Assert(!RunningAppTracker.IsTaskbarEligibleWindow(true, false, 0, 0, 0, "Shell_TrayWnd", "Taskbar"),
+            "Shell_TrayWnd should be excluded");
+        Assert(!RunningAppTracker.IsTaskbarEligibleWindow(true, false, 0, 0, 0, "Notepad", ""),
+            "Empty title should be excluded");
+
+        AssertEqual("explorer",
+            RunningAppTracker.ComputeWindowGroupKey(@"c:\windows\explorer.exe", "explorer.exe", "Downloads", false),
+            "Explorer windows should group together");
+        AssertEqual(@"exe:c:\apps\code.exe",
+            RunningAppTracker.ComputeWindowGroupKey(@"c:\apps\code.exe", "code.exe", "a.cs", false),
+            "Normal exe should group by exe path");
+        AssertEqual(@"uwp:c:\windows\systemapps\calc.exe",
+            RunningAppTracker.ComputeWindowGroupKey(@"c:\windows\systemapps\calc.exe", "calc.exe", "Calculator", true),
+            "Resolved UWP should group by child exe path");
+        AssertEqual("uwp-title:settings",
+            RunningAppTracker.ComputeWindowGroupKey(@"c:\windows\system32\applicationframehost.exe", "applicationframehost.exe", "Settings", true),
+            "Unresolved UWP should group by title");
+    }
+
+    private static void TestThumbnailDestRectFit()
+    {
+        var slot = new Rect(10, 20, 200, 100);
+        // 16:9 inside 2:1 -> height fills 100, width ~178 centered
+        var wide = DockWindows.Views.WindowPreviewPopupWindow.ComputeThumbnailDestRectPx(slot, 1920, 1080);
+        AssertEqual(20, wide.Top, "16:9 top should match slot top");
+        AssertEqual(120, wide.Bottom, "16:9 bottom should match slot bottom");
+        Assert(wide.Right - wide.Left == 178, $"16:9 width expected 178, got {wide.Right - wide.Left}");
+        Assert(wide.Left == 21, $"16:9 left expected 21, got {wide.Left}");
+
+        // Portrait 1:2 inside 2:1 -> height fills 100, width 50 centered
+        var tall = DockWindows.Views.WindowPreviewPopupWindow.ComputeThumbnailDestRectPx(slot, 500, 1000);
+        AssertEqual(20, tall.Top, "Portrait top should match slot top");
+        AssertEqual(120, tall.Bottom, "Portrait bottom should match slot bottom");
+        AssertEqual(50, tall.Right - tall.Left, "Portrait width should fit to 50");
+        AssertEqual(85, tall.Left, "Portrait should be horizontally centered");
+
+        // Zero source falls back to full slot
+        var fallback = DockWindows.Views.WindowPreviewPopupWindow.ComputeThumbnailDestRectPx(slot, 0, 0);
+        AssertEqual(10, fallback.Left, "Zero source fallback left");
+        AssertEqual(210, fallback.Right, "Zero source fallback right");
+        AssertEqual(20, fallback.Top, "Zero source fallback top");
+        AssertEqual(120, fallback.Bottom, "Zero source fallback bottom");
+    }
+
+    private static void TestSendInputStructSize()
+    {
+        int expected = nint.Size == 8 ? 40 : 28;
+        int actual = System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.INPUT>();
+        AssertEqual(expected, actual, "NativeMethods.INPUT struct size must match Win32 ABI");
+    }
+
+    private static void TestSystemStatusHelpers()
+    {
+        var sample = new DateTime(2027, 1, 2, 9, 5, 0);
+        AssertEqual("09:05", SystemStatusService.FormatClockTime(sample), "Clock time format mismatch");
+        AssertEqual("1/2", SystemStatusService.FormatClockDateShort(sample), "Clock short date mismatch");
+        string tip = SystemStatusService.FormatClockTooltip(sample);
+        Assert(tip.Contains("2027年1月2日") && tip.Contains("09:05"), $"Unexpected clock tooltip: {tip}");
+
+        AssertEqual(100, SystemStatusService.ClampVolumeStep(98, 4), "Volume should clamp at 100");
+        AssertEqual(0, SystemStatusService.ClampVolumeStep(2, -4), "Volume should clamp at 0");
+        AssertEqual(54, SystemStatusService.ClampVolumeStep(50, 4), "Volume should step by +4");
+
+        AssertEqual("音频不可用", SystemStatusService.DescribeAudioState(false, 50, false), "Unavailable audio label");
+        AssertEqual("已静音", SystemStatusService.DescribeAudioState(true, 50, true), "Muted audio label");
+        AssertEqual("音量 42%", SystemStatusService.DescribeAudioState(true, 42, false), "Active audio label");
+    }
+
+    private static void TestTrayProxyHelpers()
+    {
+        Assert(SystemTrayProxyService.IsSystemChromeTrayButton("显示隐藏的图标", ""), "Chinese chevron should be filtered");
+        Assert(SystemTrayProxyService.IsSystemChromeTrayButton("Show hidden icons", "SystemTrayChevron"), "Chevron button should be filtered");
+        Assert(SystemTrayProxyService.IsSystemChromeTrayButton("扬声器: 50%", ""), "Speakers button should be filtered");
+        Assert(SystemTrayProxyService.IsSystemChromeTrayButton("", "SystemClock"), "Clock AutomationId should be filtered");
+        Assert(!SystemTrayProxyService.IsSystemChromeTrayButton("微信", "NotifyItemWeChat"), "WeChat tray item should be kept");
+        Assert(!SystemTrayProxyService.IsSystemChromeTrayButton("Clash Verge", ""), "Proxy tray item should be kept");
+
+        var catalog = new List<DockItem>
+        {
+            new() { Name = "微信", Kind = EntryKind.App, TargetPath = @"C:\Apps\WeChat\WeChat.exe" },
+            new() { Name = "Visual Studio Code", Kind = EntryKind.App, TargetPath = @"C:\Apps\VSCode\Code.exe" }
+        };
+        AssertEqual("微信", SystemTrayProxyService.MatchCatalogItemByTrayName("微信 - 3条新消息", catalog)?.Name,
+            "Catalog name match for Chinese tray item");
+        AssertEqual("Visual Studio Code", SystemTrayProxyService.MatchCatalogItemByTrayName("Code Background", catalog)?.Name,
+            "Exe basename match for tray item");
+        Assert(SystemTrayProxyService.MatchCatalogItemByTrayName("UnknownWidget", catalog) is null,
+            "Unmatched tray name should return null");
+    }
+
+    private static void TestTaskbarGracePeriod()
+    {
+        var now = new DateTime(2027, 1, 2, 12, 0, 0, DateTimeKind.Utc);
+        Assert(TaskbarVisibilityService.IsWithinGracePeriod(now, now.AddSeconds(2)), "Future deadline should be within grace");
+        Assert(!TaskbarVisibilityService.IsWithinGracePeriod(now, now), "Exact deadline should not be within grace");
+        Assert(!TaskbarVisibilityService.IsWithinGracePeriod(now, now.AddSeconds(-1)), "Past deadline should not be within grace");
+    }
+
+    private static void TestShellTrayHostParsing()
+    {
+        // 1. 32-bit wire layout NOTIFYICONDATA32W
+        byte[] wire32 = new byte[960];
+        BitConverter.TryWriteBytes(wire32.AsSpan(0, 4), 0x34753423u); // dwSignature
+        BitConverter.TryWriteBytes(wire32.AsSpan(4, 4), 0u);           // NIM_ADD
+        BitConverter.TryWriteBytes(wire32.AsSpan(8, 4), 952u);         // cbSize (32-bit)
+        BitConverter.TryWriteBytes(wire32.AsSpan(12, 4), 0x12345u);    // hWnd
+        BitConverter.TryWriteBytes(wire32.AsSpan(16, 4), 7u);          // uID
+        BitConverter.TryWriteBytes(wire32.AsSpan(20, 4), 0x2Fu);       // uFlags
+        BitConverter.TryWriteBytes(wire32.AsSpan(24, 4), 0x8001u);     // uCallbackMessage
+        BitConverter.TryWriteBytes(wire32.AsSpan(28, 4), 0x54321u);    // hIcon
+        System.Text.Encoding.Unicode.GetBytes("微信").CopyTo(wire32, 32);
+        BitConverter.TryWriteBytes(wire32.AsSpan(288, 4), 1u);         // dwState (NIS_HIDDEN)
+        BitConverter.TryWriteBytes(wire32.AsSpan(292, 4), 1u);         // dwStateMask
+        BitConverter.TryWriteBytes(wire32.AsSpan(808, 4), 4u);         // uVersion
+        var expectedGuid = Guid.Parse("11111111-2222-3333-4444-555555555555");
+        expectedGuid.TryWriteBytes(wire32.AsSpan(944, 16));
+
+        Assert(ShellTrayHostService.TryParseShellTrayCopyData(wire32, out var p32), "32-bit SHELLTRAYDATA should parse");
+        AssertEqual(0u, p32.Message, "32-bit message mismatch");
+        AssertEqual((nint)0x12345, p32.OwnerHwnd, "32-bit hWnd mismatch");
+        AssertEqual(7u, p32.Uid, "32-bit uID mismatch");
+        AssertEqual(0x8001u, p32.CallbackMessage, "32-bit callback mismatch");
+        AssertEqual((nint)0x54321, p32.IconHandle, "32-bit hIcon mismatch");
+        AssertEqual("微信", p32.Tip, "32-bit tip mismatch");
+        AssertEqual(1u, p32.State, "32-bit state mismatch");
+        AssertEqual(4u, p32.Version, "32-bit version mismatch");
+        AssertEqual(expectedGuid, p32.GuidItem, "32-bit guid mismatch");
+
+        // 2. 64-bit native aligned layout NOTIFYICONDATA64W
+        byte[] wire64 = new byte[984];
+        BitConverter.TryWriteBytes(wire64.AsSpan(0, 4), 0x34753423u);
+        BitConverter.TryWriteBytes(wire64.AsSpan(4, 4), 1u);           // NIM_MODIFY
+        BitConverter.TryWriteBytes(wire64.AsSpan(8, 4), 976u);         // cbSize (64-bit)
+        BitConverter.TryWriteBytes(wire64.AsSpan(16, 8), 0x20001L);    // hWnd
+        BitConverter.TryWriteBytes(wire64.AsSpan(24, 4), 9u);          // uID
+        BitConverter.TryWriteBytes(wire64.AsSpan(28, 4), 0x07u);       // uFlags
+        BitConverter.TryWriteBytes(wire64.AsSpan(32, 4), 0x8010u);     // uCallbackMessage
+        BitConverter.TryWriteBytes(wire64.AsSpan(40, 8), 0x99999L);    // hIcon
+        System.Text.Encoding.Unicode.GetBytes("Clash Verge").CopyTo(wire64, 48);
+        BitConverter.TryWriteBytes(wire64.AsSpan(824, 4), 3u);         // uVersion
+
+        Assert(ShellTrayHostService.TryParseShellTrayCopyData(wire64, out var p64), "64-bit SHELLTRAYDATA should parse");
+        AssertEqual(1u, p64.Message, "64-bit message mismatch");
+        AssertEqual((nint)0x20001, p64.OwnerHwnd, "64-bit hWnd mismatch");
+        AssertEqual(9u, p64.Uid, "64-bit uID mismatch");
+        AssertEqual((nint)0x99999, p64.IconHandle, "64-bit hIcon mismatch");
+        AssertEqual("Clash Verge", p64.Tip, "64-bit tip mismatch");
+        AssertEqual(3u, p64.Version, "64-bit version mismatch");
+
+        // 3. Invalid signature and truncated packet rejected
+        byte[] badSig = new byte[64];
+        BitConverter.TryWriteBytes(badSig.AsSpan(0, 4), 0xDEADBEEFu);
+        Assert(!ShellTrayHostService.TryParseShellTrayCopyData(badSig, out _), "Bad signature must fail");
+        Assert(!ShellTrayHostService.TryParseShellTrayCopyData(new byte[16], out _), "Short packet must fail");
+
+        // 4. v3 vs v4 callback args
+        var v3Args = ShellTrayHostService.BuildTrayCallbackArgs(3, 5, 100, 200, NativeMethods.WM_RBUTTONUP);
+        AssertEqual((nint)5, v3Args.WParam, "v3 wParam should be uID");
+        AssertEqual((nint)NativeMethods.WM_RBUTTONUP, v3Args.LParam, "v3 lParam should be mouse message");
+
+        var v4Args = ShellTrayHostService.BuildTrayCallbackArgs(4, 5, 100, 200, NativeMethods.WM_CONTEXTMENU);
+        AssertEqual((nint)((200 << 16) | 100), v4Args.WParam, "v4 wParam should pack (x,y)");
+        AssertEqual((nint)((5 << 16) | NativeMethods.WM_CONTEXTMENU), v4Args.LParam, "v4 lParam should pack (msg,uID)");
+    }
+
+    private static void TestAlwaysAutoHideBehavior()
+    {
+        // Empty desktop with AlwaysAutoHide=true should hide normally
+        Assert(OcclusionMonitorService.ComputeShouldHideNormally(
+            alwaysAutoHide: true, hideInFullscreen: true, isFullscreen: false, smartAutoHide: true, isOccluded: false),
+            "AlwaysAutoHide should hide Dock on empty desktop");
+        // Empty desktop with AlwaysAutoHide=false should stay visible
+        Assert(!OcclusionMonitorService.ComputeShouldHideNormally(
+            alwaysAutoHide: false, hideInFullscreen: true, isFullscreen: false, smartAutoHide: true, isOccluded: false),
+            "Without AlwaysAutoHide, empty desktop should stay visible");
+        // SmartAutoHide still hides when occluded
+        Assert(OcclusionMonitorService.ComputeShouldHideNormally(
+            alwaysAutoHide: false, hideInFullscreen: true, isFullscreen: false, smartAutoHide: true, isOccluded: true),
+            "SmartAutoHide should hide when occluded");
+        // Edge reveal allowed on empty desktop under AlwaysAutoHide, blocked in fullscreen
+        Assert(OcclusionMonitorService.ShouldAllowEdgeReveal(isFullscreen: false, isOccluded: true),
+            "Edge reveal should work on empty desktop when AlwaysAutoHide passes true");
+        Assert(!OcclusionMonitorService.ShouldAllowEdgeReveal(isFullscreen: true, isOccluded: true),
+            "Edge reveal must stay blocked during fullscreen");
+    }
+
+    private static void TestStartMenuToggleAndLiftMath()
+    {
+        Assert(SystemStatusService.IsStartMenuForeground("Windows.UI.Core.CoreWindow", "StartMenuExperienceHost", "Start"),
+            "StartMenuExperienceHost should be detected");
+        Assert(SystemStatusService.IsStartMenuForeground("Windows.UI.Core.CoreWindow", "ApplicationFrameHost", "开始"),
+            "Chinese Start CoreWindow should be detected");
+        Assert(!SystemStatusService.IsStartMenuForeground("Notepad", "notepad", "开始写日记"),
+            "Normal app window titled with 开始 must not match Start menu");
+
+        Assert(SystemStatusService.IsQuickSettingsForeground("Windows.UI.Core.CoreWindow", "ShellExperienceHost", "快速设置"),
+            "Chinese Quick settings should be detected");
+        Assert(SystemStatusService.IsNotificationCenterForeground("XamlExplorerHostIslandWindow", "ShellHost", "Notification Center"),
+            "Notification Center should be detected");
+
+        var monitor = new Rect(0, 0, 1920, 1080);
+        var dock = new Rect(250, 993, 1420, 77);
+        var startMenu = new Rect(640, 312, 640, 720); // bottom=1032 > dock.Top(993)-8(985)
+        var lifted = SystemStatusService.ComputeStartMenuLiftedPositionPx(startMenu, dock, monitor, gapPx: 8);
+        Assert(lifted.HasValue, "Overlapping Start menu should be lifted");
+        AssertEqual(640, lifted!.Value.NewX, "Lifted X should stay unchanged");
+        AssertEqual(265, lifted.Value.NewY, "Lifted Y should place bottom 8px above dock top (993-8-720=265)");
+
+        // Non-overlapping Start menu returns null
+        var clearMenu = new Rect(640, 200, 640, 720);
+        Assert(SystemStatusService.ComputeStartMenuLiftedPositionPx(clearMenu, dock, monitor, gapPx: 8) is null,
+            "Non-overlapping Start menu should not move");
+
+        // Fullscreen XAML layer returns null
+        var fullLayer = new Rect(0, 0, 1920, 1080);
+        Assert(SystemStatusService.ComputeStartMenuLiftedPositionPx(fullLayer, dock, monitor, gapPx: 8) is null,
+            "Fullscreen layer should never be repositioned");
+    }
+
+    private static void TestPopupAnchorMerge()
+    {
+        var dockBorder = new Rect(250, 993, 1420, 77);
+        var btn = new Rect(360, 1005, 52, 52);
+
+        var bottom = DockWindows.Views.DockWindow.MergePopupAnchorWithDockEdge(btn, dockBorder, DockEdge.Bottom);
+        AssertEqual(360.0, bottom.Left, "Bottom keeps button Left");
+        AssertEqual(52.0, bottom.Width, "Bottom keeps button Width");
+        AssertEqual(993.0, bottom.Top, "Bottom uses dock outer Top");
+        AssertEqual(77.0, bottom.Height, "Bottom uses dock outer Height");
+
+        var top = DockWindows.Views.DockWindow.MergePopupAnchorWithDockEdge(btn, new Rect(250, 10, 1420, 77), DockEdge.Top);
+        AssertEqual(87.0, top.Bottom, "Top uses dock outer Bottom");
+
+        var vDock = new Rect(10, 200, 77, 600);
+        var vBtn = new Rect(22, 320, 52, 52);
+        var left = DockWindows.Views.DockWindow.MergePopupAnchorWithDockEdge(vBtn, vDock, DockEdge.Left);
+        AssertEqual(10.0, left.Left, "Left uses dock outer Left");
+        AssertEqual(77.0, left.Width, "Left uses dock outer Width");
+        AssertEqual(320.0, left.Top, "Left keeps button Top");
+        AssertEqual(52.0, left.Height, "Left keeps button Height");
+
+        var right = DockWindows.Views.DockWindow.MergePopupAnchorWithDockEdge(vBtn, new Rect(1833, 200, 77, 600), DockEdge.Right);
+        AssertEqual(1833.0, right.Left, "Right uses dock outer Left");
+    }
+
+    private static void TestLaunchpadSettingsPersistenceAndSync()
+    {
+        WithTempDir(dir =>
+        {
+            var storage = new PortableStorageService(dir);
+            var settings = new AppSettings
+            {
+                LaunchpadOpacity = 0.42,
+                LaunchpadIconSize = 64
+            };
+            storage.SaveSettings(settings);
+
+            var reloaded = storage.LoadSettings();
+            Assert(Math.Abs(reloaded.LaunchpadOpacity - 0.42) <= 0.001, "LaunchpadOpacity 0.42 should persist without resetting to 0.18");
+            Assert(Math.Abs(reloaded.LaunchpadIconSize - 64) <= 0.001, "LaunchpadIconSize 64 should persist without resetting to 48");
+        });
+
+        var target = new AppSettings
+        {
+            LaunchpadOpacity = 0.18,
+            LaunchpadIconSize = 48,
+            BackdropStyle = GlassBackdropStyle.Clear,
+            DockOpacity = 0.25,
+            DockBarSize = 72,
+            AlwaysAutoHide = true
+        };
+        var latest = new AppSettings
+        {
+            LaunchpadOpacity = 0.55,
+            LaunchpadIconSize = 60,
+            BackdropStyle = GlassBackdropStyle.Acrylic,
+            DockOpacity = 0.10,
+            DockBarSize = 52,
+            AlwaysAutoHide = false
+        };
+
+        DockWindows.Views.SettingsWindow.MergeLaunchpadSettings(target, latest);
+
+        Assert(Math.Abs(target.LaunchpadOpacity - 0.55) <= 0.001, "MergeLaunchpadSettings should copy LaunchpadOpacity");
+        Assert(Math.Abs(target.LaunchpadIconSize - 60) <= 0.001, "MergeLaunchpadSettings should copy LaunchpadIconSize");
+        AssertEqual(GlassBackdropStyle.Acrylic, target.BackdropStyle, "MergeLaunchpadSettings should copy BackdropStyle");
+        Assert(Math.Abs(target.DockOpacity - 0.25) <= 0.001, "MergeLaunchpadSettings should leave DockOpacity unchanged");
+        AssertEqual(72.0, target.DockBarSize, "MergeLaunchpadSettings should leave DockBarSize unchanged");
+        Assert(target.AlwaysAutoHide, "MergeLaunchpadSettings should leave AlwaysAutoHide unchanged");
     }
 }

@@ -15,12 +15,16 @@ public sealed class IconExtractorService
 {
     private const int DefaultIconPixels = 128;
     private const int MaxPathCacheEntries = 256;
+    private const int MaxRunningCacheEntries = 128;
 
     private readonly string _iconsDirectory;
     private readonly ConcurrentDictionary<string, ImageSource> _memoryCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _pathCacheLock = new();
     private readonly LinkedList<string> _pathLruOrder = new();
     private readonly Dictionary<string, (ImageSource Image, LinkedListNode<string> Node)> _pathLruCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _runningCacheLock = new();
+    private readonly LinkedList<string> _runningLruOrder = new();
+    private readonly Dictionary<string, (ImageSource Image, LinkedListNode<string> Node)> _runningLruCache = new(StringComparer.OrdinalIgnoreCase);
 
     public IconExtractorService(string iconsDirectory)
     {
@@ -104,6 +108,74 @@ public sealed class IconExtractorService
         }
 
         _memoryCache[cacheKey] = loaded;
+        return loaded;
+    }
+
+    public ImageSource GetIconForRunningApp(nint hWnd, string exePath, string displayName)
+    {
+        string key = !string.IsNullOrWhiteSpace(exePath)
+            ? $"run:{exePath.ToLowerInvariant()}"
+            : $"run-hwnd:{hWnd}";
+
+        lock (_runningCacheLock)
+        {
+            if (_runningLruCache.TryGetValue(key, out var existing))
+            {
+                _runningLruOrder.Remove(existing.Node);
+                _runningLruOrder.AddFirst(existing.Node);
+                return existing.Image;
+            }
+        }
+
+        ImageSource? loaded = null;
+        if (!string.IsNullOrWhiteSpace(exePath) && File.Exists(exePath))
+        {
+            string ext = Path.GetExtension(exePath).ToLowerInvariant();
+            if (ext is ".exe" or ".dll" or ".ico")
+            {
+                loaded = ExtractPrivateIconBitmap(exePath, 0, DefaultIconPixels);
+            }
+        }
+
+        loaded ??= ExtractWindowHIcon(hWnd, DefaultIconPixels);
+
+        if (loaded is null && !string.IsNullOrWhiteSpace(exePath) && File.Exists(exePath))
+        {
+            loaded = GetIconForFilePath(exePath, DefaultIconPixels);
+        }
+
+        loaded ??= CreateFallbackIcon(new DockItem
+        {
+            Name = displayName,
+            Kind = EntryKind.App,
+            TargetPath = exePath
+        });
+
+        if (loaded.CanFreeze && !loaded.IsFrozen)
+        {
+            loaded.Freeze();
+        }
+
+        lock (_runningCacheLock)
+        {
+            if (_runningLruCache.TryGetValue(key, out var existing))
+            {
+                _runningLruOrder.Remove(existing.Node);
+                _runningLruOrder.AddFirst(existing.Node);
+                _runningLruCache[key] = (loaded, existing.Node);
+            }
+            else
+            {
+                while (_runningLruCache.Count >= MaxRunningCacheEntries && _runningLruOrder.Last is { } oldest)
+                {
+                    _runningLruOrder.RemoveLast();
+                    _runningLruCache.Remove(oldest.Value);
+                }
+                var node = _runningLruOrder.AddFirst(key);
+                _runningLruCache[key] = (loaded, node);
+            }
+        }
+
         return loaded;
     }
 
@@ -320,6 +392,11 @@ public sealed class IconExtractorService
             _pathLruOrder.Clear();
             _pathLruCache.Clear();
         }
+        lock (_runningCacheLock)
+        {
+            _runningLruOrder.Clear();
+            _runningLruCache.Clear();
+        }
     }
 
     public static string? GetSystemParsingName(SystemEntryKind kind) => kind switch
@@ -372,6 +449,55 @@ public sealed class IconExtractorService
         EntryKind.Url => null,
         _ => null
     };
+
+    private static BitmapSource? ExtractWindowHIcon(nint hWnd, int sizePx)
+    {
+        if (hWnd == 0 || !NativeMethods.IsWindow(hWnd))
+        {
+            return null;
+        }
+
+        nint hIcon = 0;
+        if (NativeMethods.SendMessageTimeout(hWnd, NativeMethods.WM_GETICON, NativeMethods.ICON_BIG, 0, NativeMethods.SMTO_ABORTIFHUNG, 60, out nint bigIcon) != 0 && bigIcon != 0)
+        {
+            hIcon = bigIcon;
+        }
+        else if (NativeMethods.SendMessageTimeout(hWnd, NativeMethods.WM_GETICON, NativeMethods.ICON_SMALL2, 0, NativeMethods.SMTO_ABORTIFHUNG, 60, out nint small2) != 0 && small2 != 0)
+        {
+            hIcon = small2;
+        }
+        else if (NativeMethods.SendMessageTimeout(hWnd, NativeMethods.WM_GETICON, NativeMethods.ICON_SMALL, 0, NativeMethods.SMTO_ABORTIFHUNG, 60, out nint small) != 0 && small != 0)
+        {
+            hIcon = small;
+        }
+        else
+        {
+            hIcon = NativeMethods.GetClassLongPtr(hWnd, NativeMethods.GCLP_HICON);
+            if (hIcon == 0)
+            {
+                hIcon = NativeMethods.GetClassLongPtr(hWnd, NativeMethods.GCLP_HICONSM);
+            }
+        }
+
+        if (hIcon == 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            var source = Imaging.CreateBitmapSourceFromHIcon(
+                hIcon,
+                Int32Rect.Empty,
+                BitmapSizeOptions.FromWidthAndHeight(sizePx, sizePx));
+            source.Freeze();
+            return source;
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
     private static BitmapSource? ExtractPrivateIconBitmap(string path, int iconIndex, int sizePx)
     {

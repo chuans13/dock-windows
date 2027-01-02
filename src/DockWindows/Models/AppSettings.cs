@@ -45,7 +45,7 @@ public readonly record struct DockLayoutMetrics(
 
 public sealed class AppSettings
 {
-    public int SettingsVersion { get; set; } = 5;
+    public int SettingsVersion { get; set; } = 6;
     public DockEdge DockEdge { get; set; } = DockEdge.Bottom;
     public GlassBackdropStyle BackdropStyle { get; set; } = GlassBackdropStyle.Clear;
     public DockShapeStyle DockShape { get; set; } = DockShapeStyle.RoundedRect;
@@ -74,6 +74,7 @@ public sealed class AppSettings
     public double LaunchpadOpacity { get; set; } = 0.18;
     public bool ShowHoverTooltip { get; set; } = true;
     public bool SmartAutoHide { get; set; } = true;
+    public bool AlwaysAutoHide { get; set; }
     public bool HideInFullscreen { get; set; } = true;
     public int EdgeHoverDelayMs { get; set; } = 350;
     public int EdgeMarginPx { get; set; } = 10;
@@ -81,8 +82,19 @@ public sealed class AppSettings
     public string DockHotkey { get; set; } = "Alt+D";
     public bool HideDesktopIcons { get; set; }
     public bool RestoreDesktopIconsOnExit { get; set; } = true;
+    public bool TaskbarReplacementMode { get; set; }
+    public bool RestoreTaskbarOnExit { get; set; } = true;
+    public bool ShowUnpinnedRunningApps { get; set; }
+    public bool ShowWindowThumbnails { get; set; }
+    public string RestoreTaskbarHotkey { get; set; } = "Ctrl+Alt+Shift+T";
     public StartupMode StartupMode { get; set; } = StartupMode.Disabled;
     public bool AutoCheckUpdates { get; set; } = true;
+
+    [JsonIgnore]
+    public bool EffectiveShowUnpinnedRunningApps => TaskbarReplacementMode || ShowUnpinnedRunningApps;
+
+    [JsonIgnore]
+    public bool EffectiveShowWindowThumbnails => TaskbarReplacementMode || ShowWindowThumbnails;
 
     [JsonIgnore]
     public bool LaunchAtStartup => StartupMode != StartupMode.Disabled;
@@ -117,6 +129,10 @@ public sealed class AppSettings
         if (string.IsNullOrWhiteSpace(DockHotkey))
         {
             DockHotkey = "Alt+D";
+        }
+        if (string.IsNullOrWhiteSpace(RestoreTaskbarHotkey))
+        {
+            RestoreTaskbarHotkey = "Ctrl+Alt+Shift+T";
         }
     }
 }

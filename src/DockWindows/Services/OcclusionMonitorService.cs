@@ -21,6 +21,7 @@ public sealed class OcclusionMonitorService : IDisposable
     private readonly Func<HashSet<nint>> _ownHwndsProvider;
     private readonly Action<bool> _visibilityChanged;
     private readonly Action<int>? _taskbarInsetChanged;
+    private readonly Func<bool>? _isTargetTaskbarHiddenProvider;
 
     private DateTime? _edgeHoverStartUtc;
     private DateTime? _leaveDockStartUtc;
@@ -37,7 +38,8 @@ public sealed class OcclusionMonitorService : IDisposable
         Func<HashSet<nint>> ownHwndsProvider,
         Action<bool> visibilityChanged,
         Func<Rect>? restingDockBoundsPxProvider = null,
-        Action<int>? taskbarInsetChanged = null)
+        Action<int>? taskbarInsetChanged = null,
+        Func<bool>? isTargetTaskbarHiddenProvider = null)
     {
         _settingsProvider = settingsProvider;
         _dockBoundsPxProvider = dockBoundsPxProvider;
@@ -45,6 +47,7 @@ public sealed class OcclusionMonitorService : IDisposable
         _ownHwndsProvider = ownHwndsProvider;
         _visibilityChanged = visibilityChanged;
         _taskbarInsetChanged = taskbarInsetChanged;
+        _isTargetTaskbarHiddenProvider = isTargetTaskbarHiddenProvider;
 
         _timer = new DispatcherTimer
         {
@@ -90,14 +93,24 @@ public sealed class OcclusionMonitorService : IDisposable
         }
     }
 
+    internal static bool ComputeShouldHideNormally(
+        bool alwaysAutoHide,
+        bool hideInFullscreen,
+        bool isFullscreen,
+        bool smartAutoHide,
+        bool isOccluded)
+        => (hideInFullscreen && isFullscreen) || alwaysAutoHide || (smartAutoHide && isOccluded);
+
     public void ToggleManualReveal()
     {
         var settings = _settingsProvider();
         var monitor = MonitorHelper.GetTargetMonitor(settings.MonitorDeviceName);
         var restingDockRect = _restingDockBoundsPxProvider();
         var ownHwnds = _ownHwndsProvider();
-        bool shouldHideNormally = (settings.HideInFullscreen && IsFullscreenActive(monitor.BoundsPx, ownHwnds))
-                                  || (settings.SmartAutoHide && IsDockOccluded(restingDockRect, ownHwnds));
+        bool isFullscreen = settings.HideInFullscreen && IsFullscreenActive(monitor.BoundsPx, ownHwnds);
+        bool isOccluded = settings.SmartAutoHide && IsDockOccluded(restingDockRect, ownHwnds);
+        bool shouldHideNormally = ComputeShouldHideNormally(
+            settings.AlwaysAutoHide, settings.HideInFullscreen, isFullscreen, settings.SmartAutoHide, isOccluded);
 
         var (visible, nextMode) = ComputeToggleTransition(_isCurrentlyVisible, _mode, shouldHideNormally);
         _mode = nextMode;
@@ -246,7 +259,10 @@ public sealed class OcclusionMonitorService : IDisposable
         }
 
         var monitor = MonitorHelper.GetTargetMonitor(settings.MonitorDeviceName);
-        var taskbarInfo = MonitorHelper.GetAutoHideTaskbarInfo(monitor, settings.DockEdge);
+        bool targetTaskbarHidden = _isTargetTaskbarHiddenProvider?.Invoke() == true;
+        var taskbarInfo = targetTaskbarHidden
+            ? new AutoHideTaskbarInfo(false, false, false, 0, 0)
+            : MonitorHelper.GetAutoHideTaskbarInfo(monitor, settings.DockEdge);
 
         bool hasCursor = NativeMethods.GetCursorPos(out var pt);
         var cursorPx = new Point(pt.X, pt.Y);
@@ -277,7 +293,7 @@ public sealed class OcclusionMonitorService : IDisposable
         int prevInset = _currentTaskbarInsetPx;
         SetTaskbarInset(desiredInset);
 
-        if (!settings.SmartAutoHide && !settings.HideInFullscreen)
+        if (!settings.AlwaysAutoHide && !settings.SmartAutoHide && !settings.HideInFullscreen)
         {
             _mode = DockVisibilityMode.Auto;
             _edgeHoverStartUtc = null;
@@ -297,7 +313,8 @@ public sealed class OcclusionMonitorService : IDisposable
 
         bool isFullscreen = settings.HideInFullscreen && IsFullscreenActive(monitor.BoundsPx, ownHwnds);
         bool isOccluded = settings.SmartAutoHide && IsDockOccluded(restingDockRect, ownHwnds);
-        bool shouldHideNormally = isFullscreen || isOccluded;
+        bool shouldHideNormally = ComputeShouldHideNormally(
+            settings.AlwaysAutoHide, settings.HideInFullscreen, isFullscreen, settings.SmartAutoHide, isOccluded);
 
         if (_mode == DockVisibilityMode.ManualRevealed)
         {
@@ -343,7 +360,7 @@ public sealed class OcclusionMonitorService : IDisposable
         // Never auto-reveal via mouse edge dwell during fullscreen games/videos (hotkey Alt+D still works).
         if (!_isCurrentlyVisible)
         {
-            if (!ShouldAllowEdgeReveal(isFullscreen, isOccluded))
+            if (!ShouldAllowEdgeReveal(isFullscreen, settings.AlwaysAutoHide || isOccluded))
             {
                 _edgeHoverStartUtc = null;
                 return;

@@ -7,284 +7,719 @@
         ShowInTaskbar="False"
         WindowStartupLocation="CenterScreen"
         Topmost="True"
-        Width="520"
-        Height="720"
+        Width="780"
+        Height="610"
         ResizeMode="NoResize"
         PreviewKeyDown="OnPreviewKeyDown">
-    <Border Background="#CC1A202C"
-            BorderBrush="#52FFFFFF"
+    <Window.Resources>
+        <Style x:Key="SettingsCard" TargetType="Border">
+            <Setter Property="Background" Value="#16FFFFFF" />
+            <Setter Property="BorderBrush" Value="#26FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Padding" Value="16,14" />
+            <Setter Property="Margin" Value="0,0,0,12" />
+        </Style>
+        <Style x:Key="CardSectionTitle" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource AppFont}" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="#CC93C5FD" />
+            <Setter Property="Margin" Value="4,0,0,7" />
+        </Style>
+        <Style x:Key="RowTitle" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource AppFont}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="{StaticResource GlassTextPrimary}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="RowDesc" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource AppFont}" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{StaticResource GlassTextMuted}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,2,0,0" />
+        </Style>
+        <Style x:Key="ValueBadge" TargetType="Border">
+            <Setter Property="Background" Value="#22FFFFFF" />
+            <Setter Property="BorderBrush" Value="#30FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="7,2" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="RowDivider" TargetType="Border">
+            <Setter Property="Height" Value="1" />
+            <Setter Property="Background" Value="#1BFFFFFF" />
+            <Setter Property="Margin" Value="0,11" />
+        </Style>
+    </Window.Resources>
+
+    <Border Background="#CC141A24"
             BorderThickness="1"
-            CornerRadius="12"
-            Padding="24,18">
+            CornerRadius="14"
+            ClipToBounds="True">
+        <Border.BorderBrush>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#66FFFFFF" Offset="0" />
+                <GradientStop Color="#28FFFFFF" Offset="0.5" />
+                <GradientStop Color="#44FFFFFF" Offset="1" />
+            </LinearGradientBrush>
+        </Border.BorderBrush>
+
         <Grid>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="206" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
 
-            <!-- Header -->
-            <Grid Grid.Row="0" Margin="0,0,0,14" MouseLeftButtonDown="OnHeaderDrag">
-                <StackPanel>
-                    <TextBlock Text="DockWindows 设置"
-                               FontFamily="{StaticResource AppFont}" FontSize="17" FontWeight="SemiBold"
-                               Foreground="{StaticResource GlassTextPrimary}" VerticalAlignment="Center" />
-                    <TextBlock Text="改动实时生效，点「确定」保留，点「取消」回滚"
-                               FontFamily="{StaticResource AppFont}" FontSize="11.5"
-                               Foreground="{StaticResource GlassTextMuted}" Margin="0,2,0,0" />
-                </StackPanel>
-                <Button Style="{StaticResource GlassIconCircleButton}" HorizontalAlignment="Right" VerticalAlignment="Top" Click="OnCancelClick">
-                    <TextBlock Text="✕" FontSize="12" />
-                </Button>
+            <!-- Left Sidebar Navigation -->
+            <Border Grid.Column="0"
+                    Background="#280B1018"
+                    BorderBrush="#1EFFFFFF"
+                    BorderThickness="0,0,1,0"
+                    Padding="14,18,14,14">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Brand Header (draggable) -->
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="4,0,4,20" Background="Transparent"
+                                MouseLeftButtonDown="OnHeaderDrag">
+                        <Border Width="34" Height="34" CornerRadius="9" BorderThickness="1" Margin="0,0,10,0">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#FF38BDF8" Offset="0" />
+                                    <GradientStop Color="#FF3B82F6" Offset="0.55" />
+                                    <GradientStop Color="#FF8B5CF6" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <Border.BorderBrush>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop Color="#88FFFFFF" Offset="0" />
+                                    <GradientStop Color="#22FFFFFF" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.BorderBrush>
+                            <Border Width="20" Height="8" CornerRadius="3" Background="#E6FFFFFF"
+                                    VerticalAlignment="Bottom" Margin="0,0,0,6">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Ellipse Width="3.5" Height="3.5" Fill="#FF0EA5E9" Margin="1.2,0" />
+                                    <Ellipse Width="3.5" Height="3.5" Fill="#FF4F46E5" Margin="1.2,0" />
+                                    <Ellipse Width="3.5" Height="3.5" Fill="#FFA855F7" Margin="1.2,0" />
+                                </StackPanel>
+                            </Border>
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="DockWindows"
+                                       FontFamily="{StaticResource AppFont}" FontSize="14.5" FontWeight="SemiBold"
+                                       Foreground="{StaticResource GlassTextPrimary}" />
+                            <TextBlock Text="偏好设置"
+                                       FontFamily="{StaticResource AppFont}" FontSize="11"
+                                       Foreground="{StaticResource GlassTextMuted}" Margin="0,1,0,0" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Category List -->
+                    <StackPanel Grid.Row="1">
+                        <RadioButton x:Name="NavAppearance" GroupName="SettingsNavGroup" Tag="Appearance"
+                                     Style="{StaticResource GlassNavRadio}" IsChecked="True"
+                                     Checked="OnNavCategoryChanged">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M12,3A9,9 0 0,0 3,12A9,9 0 0,0 12,21A1.5,1.5 0 0,0 13.5,19.5C13.5,19.11 13.35,18.76 13.11,18.5C12.88,18.23 12.73,17.88 12.73,17.5A1.5,1.5 0 0,1 14.23,16H16A5,5 0 0,0 21,11C21,6.58 16.97,3 12,3M6.5,12A1.5,1.5 0 0,1 5,10.5A1.5,1.5 0 0,1 6.5,9A1.5,1.5 0 0,1 8,10.5A1.5,1.5 0 0,1 6.5,12M9.5,8A1.5,1.5 0 0,1 8,6.5A1.5,1.5 0 0,1 9.5,5A1.5,1.5 0 0,1 11,6.5A1.5,1.5 0 0,1 9.5,8M14.5,8A1.5,1.5 0 0,1 13,6.5A1.5,1.5 0 0,1 14.5,5A1.5,1.5 0 0,1 16,6.5A1.5,1.5 0 0,1 14.5,8M17.5,12A1.5,1.5 0 0,1 16,10.5A1.5,1.5 0 0,1 17.5,9A1.5,1.5 0 0,1 19,10.5A1.5,1.5 0 0,1 17.5,12Z"
+                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                      Width="15" Height="15" Stretch="Uniform" Margin="2,0,10,0" VerticalAlignment="Center" />
+                                <TextBlock Text="外观与毛玻璃" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton x:Name="NavPosition" GroupName="SettingsNavGroup" Tag="Position"
+                                     Style="{StaticResource GlassNavRadio}"
+                                     Checked="OnNavCategoryChanged">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M4,3H20A2,2 0 0,1 22,5V19A2,2 0 0,1 20,21H4A2,2 0 0,1 2,19V5A2,2 0 0,1 4,3M4,5V19H20V5H4M6,15H18V17H6V15Z"
+                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                      Width="15" Height="15" Stretch="Uniform" Margin="2,0,10,0" VerticalAlignment="Center" />
+                                <TextBlock Text="位置与避让" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton x:Name="NavTaskbar" GroupName="SettingsNavGroup" Tag="Taskbar"
+                                     Style="{StaticResource GlassNavRadio}"
+                                     Checked="OnNavCategoryChanged">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M3,3H11V11H3V3M13,3H21V11H13V3M3,13H11V21H3V13M13,13H21V21H13V13Z"
+                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                      Width="14" Height="14" Stretch="Uniform" Margin="2.5,0,10.5,0" VerticalAlignment="Center" />
+                                <TextBlock Text="替代任务栏" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton x:Name="NavHotkeys" GroupName="SettingsNavGroup" Tag="Hotkeys"
+                                     Style="{StaticResource GlassNavRadio}"
+                                     Checked="OnNavCategoryChanged">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M19,10H17V8H19M19,13H17V11H19M16,10H14V8H16M16,13H14V11H16M16,17H8V15H16M7,10H5V8H7M7,13H5V11H7M8,11H10V13H8M8,8H10V10H8M11,11H13V13H11M11,8H13V10H11M20,5H4A2,2 0 0,0 2,7V17A2,2 0 0,0 4,19H20A2,2 0 0,0 22,17V7A2,2 0 0,0 20,5Z"
+                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                      Width="15" Height="15" Stretch="Uniform" Margin="2,0,10,0" VerticalAlignment="Center" />
+                                <TextBlock Text="全局快捷键" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton x:Name="NavSystem" GroupName="SettingsNavGroup" Tag="System"
+                                     Style="{StaticResource GlassNavRadio}"
+                                     Checked="OnNavCategoryChanged">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,18.95 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"
+                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                      Width="15" Height="15" Stretch="Uniform" Margin="2,0,10,0" VerticalAlignment="Center" />
+                                <TextBlock Text="系统与启动" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton x:Name="NavAbout" GroupName="SettingsNavGroup" Tag="About"
+                                     Style="{StaticResource GlassNavRadio}"
+                                     Checked="OnNavCategoryChanged">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M13,9H11V7H13M13,17H11V11H13M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z"
+                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                      Width="15" Height="15" Stretch="Uniform" Margin="2,0,10,0" VerticalAlignment="Center" />
+                                <TextBlock Text="关于与更新" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+                    </StackPanel>
+
+                    <!-- Bottom Version Badge -->
+                    <Border Grid.Row="2" Background="#14FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1"
+                            CornerRadius="8" Padding="10,7">
+                        <Grid>
+                            <TextBlock x:Name="SidebarVersionText" Text="v1.1.0"
+                                       FontFamily="{StaticResource AppFont}" FontSize="11"
+                                       Foreground="{StaticResource GlassTextSecondary}" VerticalAlignment="Center" />
+                            <TextBlock Text="实时预览"
+                                       FontFamily="{StaticResource AppFont}" FontSize="10.5"
+                                       Foreground="#FF86EFAC" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- Right Content Area -->
+            <Grid Grid.Column="1" Margin="22,18,22,16">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Page Header (draggable) -->
+                <Grid Grid.Row="0" Margin="0,0,0,14" Background="Transparent" MouseLeftButtonDown="OnHeaderDrag">
+                    <StackPanel>
+                        <TextBlock x:Name="PageTitleText" Text="外观与毛玻璃"
+                                   FontFamily="{StaticResource AppFont}" FontSize="18" FontWeight="SemiBold"
+                                   Foreground="{StaticResource GlassTextPrimary}" />
+                        <TextBlock x:Name="PageSubtitleText" Text="定制 Dock 材质、外观样式、尺寸比例与通透度"
+                                   FontFamily="{StaticResource AppFont}" FontSize="11.5"
+                                   Foreground="{StaticResource GlassTextMuted}" Margin="0,2,0,0" />
+                    </StackPanel>
+                    <Button Style="{StaticResource GlassIconCircleButton}" HorizontalAlignment="Right" VerticalAlignment="Top"
+                            Click="OnCancelClick" ToolTip="关闭并取消未保存改动">
+                        <TextBlock Text="✕" FontSize="11.5" />
+                    </Button>
+                </Grid>
+
+                <!-- Categorized Pages -->
+                <ScrollViewer x:Name="SettingsScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
+                    <Grid>
+                        <!-- 1. Appearance -->
+                        <StackPanel x:Name="PageAppearance" Visibility="Visible">
+                            <TextBlock Text="材质与形态" Style="{StaticResource CardSectionTitle}" />
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <Grid>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="毛玻璃风格" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="失焦时依然保持通透，不退化灰底" Style="{StaticResource RowDesc}" />
+                                        </StackPanel>
+                                        <ComboBox x:Name="BackdropStyleCombo" Style="{StaticResource GlassComboBox}" Width="242"
+                                                  HorizontalAlignment="Right" VerticalAlignment="Center" SelectionChanged="OnLiveOptionChanged" />
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <TextBlock Text="Dock 外观样式" Style="{StaticResource RowTitle}" />
+                                        <Border Background="#1CFFFFFF" BorderBrush="#34FFFFFF" BorderThickness="1" CornerRadius="10" Padding="3"
+                                                HorizontalAlignment="Right">
+                                            <StackPanel Orientation="Horizontal">
+                                                <RadioButton x:Name="ShapeRoundedRectRadio" GroupName="DockShapeGroup"
+                                                             Style="{StaticResource GlassSegmentRadio}" Content="圆角方形"
+                                                             ToolTip="经典圆角矩形毛玻璃底栏" Checked="OnLiveOptionChanged" />
+                                                <RadioButton x:Name="ShapeCapsuleRadio" GroupName="DockShapeGroup"
+                                                             Style="{StaticResource GlassSegmentRadio}" Content="椭圆形"
+                                                             ToolTip="两端全圆角胶囊样式底栏" Checked="OnLiveOptionChanged" />
+                                                <RadioButton x:Name="ShapeBottomLineRadio" GroupName="DockShapeGroup"
+                                                             Style="{StaticResource GlassSegmentRadio}" Content="底部线条"
+                                                             ToolTip="无底板背景，仅在停靠边缘显示一条柔光线条" Checked="OnLiveOptionChanged" />
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="Dock 布局密度" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="仅调整图标间距与两端留白，锁定栏厚不变" Style="{StaticResource RowDesc}" />
+                                        </StackPanel>
+                                        <Border Background="#1CFFFFFF" BorderBrush="#34FFFFFF" BorderThickness="1" CornerRadius="10" Padding="3"
+                                                HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal">
+                                                <RadioButton x:Name="DensityCompactRadio" GroupName="DockDensityGroup"
+                                                             Style="{StaticResource GlassSegmentRadio}" Content="紧凑" Checked="OnLiveOptionChanged" />
+                                                <RadioButton x:Name="DensityStandardRadio" GroupName="DockDensityGroup"
+                                                             Style="{StaticResource GlassSegmentRadio}" Content="标准" Checked="OnLiveOptionChanged" />
+                                                <RadioButton x:Name="DensityComfortableRadio" GroupName="DockDensityGroup"
+                                                             Style="{StaticResource GlassSegmentRadio}" Content="宽松" Checked="OnLiveOptionChanged" />
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="尺寸与透明度" Style="{StaticResource CardSectionTitle}" />
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <Grid>
+                                        <TextBlock x:Name="DockBarSizeLabel" Text="Dock 栏大小（栏高）" Style="{StaticResource RowTitle}" />
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <Slider x:Name="DockBarSizeSlider" Style="{StaticResource GlassSlider}" Width="180"
+                                                    Minimum="44" Maximum="108" Margin="0,0,10,0" ValueChanged="OnLiveOptionChanged" />
+                                            <Border Style="{StaticResource ValueBadge}" MinWidth="54">
+                                                <TextBlock x:Name="DockBarSizeValueText" Text="64 px" FontFamily="{StaticResource AppFont}"
+                                                           FontSize="11.5" Foreground="{StaticResource GlassTextPrimary}" HorizontalAlignment="Center" />
+                                            </Border>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <TextBlock x:Name="DockIconScaleLabel" Text="Dock 图标大小" Style="{StaticResource RowTitle}" />
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <Slider x:Name="DockIconScaleSlider" Style="{StaticResource GlassSlider}" Width="180"
+                                                    Minimum="45" Maximum="84" Margin="0,0,10,0" ValueChanged="OnLiveOptionChanged" />
+                                            <Border Style="{StaticResource ValueBadge}" MinWidth="84">
+                                                <TextBlock x:Name="DockIconScaleValueText" Text="68% · 44px" FontFamily="{StaticResource AppFont}"
+                                                           FontSize="11.5" Foreground="{StaticResource GlassTextPrimary}" HorizontalAlignment="Center" />
+                                            </Border>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <TextBlock x:Name="DockOpacityLabel" Text="Dock 底色浓度" Style="{StaticResource RowTitle}" />
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <Slider x:Name="DockOpacitySlider" Style="{StaticResource GlassSlider}" Width="180"
+                                                    Minimum="0" Maximum="90" Margin="0,0,10,0" ValueChanged="OnLiveOptionChanged" />
+                                            <Border Style="{StaticResource ValueBadge}" MinWidth="54">
+                                                <TextBlock x:Name="DockOpacityValueText" Text="12%" FontFamily="{StaticResource AppFont}"
+                                                           FontSize="11.5" Foreground="{StaticResource GlassTextPrimary}" HorizontalAlignment="Center" />
+                                            </Border>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <TextBlock x:Name="LaunchpadOpacityLabel" Text="启动台底色浓度" Style="{StaticResource RowTitle}" />
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <Slider x:Name="LaunchpadOpacitySlider" Style="{StaticResource GlassSlider}" Width="180"
+                                                    Minimum="0" Maximum="90" Margin="0,0,10,0" ValueChanged="OnLiveOptionChanged" />
+                                            <Border Style="{StaticResource ValueBadge}" MinWidth="54">
+                                                <TextBlock x:Name="LaunchpadOpacityValueText" Text="18%" FontFamily="{StaticResource AppFont}"
+                                                           FontSize="11.5" Foreground="{StaticResource GlassTextPrimary}" HorizontalAlignment="Center" />
+                                            </Border>
+                                        </StackPanel>
+                                    </Grid>
+                                    <TextBlock Text="提示：0% 为最通透纯玻璃；三种玻璃风格均支持实时调节底色浓度"
+                                               Style="{StaticResource RowDesc}" Margin="0,8,0,0" />
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="视觉提示" Style="{StaticResource CardSectionTitle}" />
+                            <Border Style="{StaticResource SettingsCard}">
+                                <Grid>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="悬停图标名称气泡" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="鼠标悬停在 Dock 图标或内置按钮上时显示浮窗名称" Style="{StaticResource RowDesc}" />
+                                    </StackPanel>
+                                    <CheckBox x:Name="ShowTooltipCheck" Style="{StaticResource GlassToggleSwitch}"
+                                              HorizontalAlignment="Right" Checked="OnLiveOptionChanged" Unchecked="OnLiveOptionChanged" />
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- 2. Position & Auto Hide -->
+                        <StackPanel x:Name="PagePosition" Visibility="Collapsed">
+                            <TextBlock Text="停靠位置与显示器" Style="{StaticResource CardSectionTitle}" />
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <Grid>
+                                        <TextBlock Text="停靠边缘" Style="{StaticResource RowTitle}" />
+                                        <ComboBox x:Name="EdgeCombo" Style="{StaticResource GlassComboBox}" Width="216"
+                                                  HorizontalAlignment="Right" SelectionChanged="OnLiveOptionChanged" />
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="固定显示器" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="支持多显示器独立 DPI 适配" Style="{StaticResource RowDesc}" />
+                                        </StackPanel>
+                                        <ComboBox x:Name="MonitorCombo" Style="{StaticResource GlassComboBox}" Width="216"
+                                                  HorizontalAlignment="Right" VerticalAlignment="Center" SelectionChanged="OnLiveOptionChanged" />
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <TextBlock x:Name="EdgeMarginLabel" Text="边缘安全间距" Style="{StaticResource RowTitle}" />
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <Slider x:Name="EdgeMarginSlider" Style="{StaticResource GlassSlider}" Width="170"
+                                                    Minimum="2" Maximum="40" Margin="0,0,10,0" ValueChanged="OnLiveOptionChanged" />
+                                            <Border Style="{StaticResource ValueBadge}" MinWidth="54">
+                                                <TextBlock x:Name="EdgeMarginValueText" Text="10 px" FontFamily="{StaticResource AppFont}"
+                                                           FontSize="11.5" Foreground="{StaticResource GlassTextPrimary}" HorizontalAlignment="Center" />
+                                            </Border>
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="自动隐藏与防误触" Style="{StaticResource CardSectionTitle}" />
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <Grid>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="被窗口遮挡时自动隐藏" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="仅当普通窗口重叠 Dock 区域时收起，空桌面保持可见" Style="{StaticResource RowDesc}" />
+                                        </StackPanel>
+                                        <CheckBox x:Name="SmartAutoHideCheck" Style="{StaticResource GlassToggleSwitch}"
+                                                  HorizontalAlignment="Right" Checked="OnLiveOptionChanged" Unchecked="OnLiveOptionChanged" />
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="始终自动隐藏 Dock" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="桌面无其他应用时也隐藏，鼠标贴边或快捷键唤出" Style="{StaticResource RowDesc}" />
+                                        </StackPanel>
+                                        <CheckBox x:Name="AlwaysAutoHideCheck" Style="{StaticResource GlassToggleSwitch}"
+                                                  HorizontalAlignment="Right" Checked="OnLiveOptionChanged" Unchecked="OnLiveOptionChanged" />
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="全屏游戏 / 视频时自动隐藏" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="零注入检测，全屏期间自动屏蔽贴边唤出防误触" Style="{StaticResource RowDesc}" />
+                                        </StackPanel>
+                                        <CheckBox x:Name="HideInFullscreenCheck" Style="{StaticResource GlassToggleSwitch}"
+                                                  HorizontalAlignment="Right" Checked="OnLiveOptionChanged" Unchecked="OnLiveOptionChanged" />
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <TextBlock x:Name="HoverDelayLabel" Text="贴边停留唤出延迟" Style="{StaticResource RowTitle}" />
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <Slider x:Name="HoverDelaySlider" Style="{StaticResource GlassSlider}" Width="166"
+                                                    Minimum="0" Maximum="1200" Margin="0,0,10,0" ValueChanged="OnLiveOptionChanged" />
+                                            <Border Style="{StaticResource ValueBadge}" MinWidth="62">
+                                                <TextBlock x:Name="HoverDelayValueText" Text="350 ms" FontFamily="{StaticResource AppFont}"
+                                                           FontSize="11.5" Foreground="{StaticResource GlassTextPrimary}" HorizontalAlignment="Center" />
+                                            </Border>
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- 3. Taskbar Replacement -->
+                        <StackPanel x:Name="PageTaskbar" Visibility="Collapsed">
+                            <TextBlock Text="核心开关" Style="{StaticResource CardSectionTitle}" />
+                            <Border Style="{StaticResource SettingsCard}" BorderBrush="#4460A5FA" Background="#1E1E3A5F">
+                                <StackPanel>
+                                    <Grid>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="启用替代任务栏模式" Style="{StaticResource RowTitle}" FontWeight="SemiBold" FontSize="13.5" />
+                                            <TextBlock Text="零注入隐藏当前屏幕原生任务栏，自动启用开始菜单、运行中应用区、DWM 缩略图、托盘、状态与时钟"
+                                                       Style="{StaticResource RowDesc}" />
+                                        </StackPanel>
+                                        <CheckBox x:Name="TaskbarReplacementModeCheck" Style="{StaticResource GlassToggleSwitch}"
+                                                  HorizontalAlignment="Right" Checked="OnLiveOptionChanged" Unchecked="OnLiveOptionChanged" />
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="退出时自动恢复原生任务栏" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="强烈建议开启，避免退出程序后系统任务栏保持隐藏" Style="{StaticResource RowDesc}" />
+                                        </StackPanel>
+                                        <CheckBox x:Name="RestoreTaskbarOnExitCheck" Style="{StaticResource GlassToggleSwitch}"
+                                                  HorizontalAlignment="Right" Checked="OnLiveOptionChanged" Unchecked="OnLiveOptionChanged" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="共存模式可选增强" Style="{StaticResource CardSectionTitle}" />
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <Grid>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="显示未固定的运行中应用" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="在固定图标右侧分隔线后方展示已打开的临时应用" Style="{StaticResource RowDesc}" />
+                                        </StackPanel>
+                                        <CheckBox x:Name="ShowUnpinnedRunningAppsCheck" Style="{StaticResource GlassToggleSwitch}"
+                                                  HorizontalAlignment="Right" Checked="OnLiveOptionChanged" Unchecked="OnLiveOptionChanged" />
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="DWM 窗口实时缩略图预览" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="悬停运行中应用图标时弹出实时窗口卡片与关闭按钮" Style="{StaticResource RowDesc}" />
+                                        </StackPanel>
+                                        <CheckBox x:Name="ShowWindowThumbnailsCheck" Style="{StaticResource GlassToggleSwitch}"
+                                                  HorizontalAlignment="Right" Checked="OnLiveOptionChanged" Unchecked="OnLiveOptionChanged" />
+                                    </Grid>
+
+                                    <Border Background="#18FFFFFF" CornerRadius="8" Padding="10,8" Margin="0,12,0,0">
+                                        <TextBlock x:Name="TaskbarReplacementHintText"
+                                                   Text="提示：开启「替代任务栏模式」后将自动启用以上全部能力；也可随时用紧急热键或 --restore-taskbar 恢复"
+                                                   FontFamily="{StaticResource AppFont}" FontSize="11"
+                                                   Foreground="{StaticResource GlassTextMuted}" TextWrapping="Wrap" />
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- 4. Global Hotkeys -->
+                        <StackPanel x:Name="PageHotkeys" Visibility="Collapsed">
+                            <TextBlock Text="快捷键绑定" Style="{StaticResource CardSectionTitle}" />
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <Grid>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="呼出 / 关闭启动台" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="随时打开分类启动台与拼音搜索面板" Style="{StaticResource RowDesc}" />
+                                        </StackPanel>
+                                        <TextBox x:Name="LaunchpadHotkeyBox" Style="{StaticResource GlassTextBox}" Width="168"
+                                                 HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                 TextChanged="OnHotkeyTextChanged" LostFocus="OnHotkeyCommit" KeyDown="OnHotkeyKeyDown" />
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="显示 / 隐藏 Dock" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="临时唤出或收起 Dock 栏（全屏期间仍可用）" Style="{StaticResource RowDesc}" />
+                                        </StackPanel>
+                                        <TextBox x:Name="DockHotkeyBox" Style="{StaticResource GlassTextBox}" Width="168"
+                                                 HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                 TextChanged="OnHotkeyTextChanged" LostFocus="OnHotkeyCommit" KeyDown="OnHotkeyKeyDown" />
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="紧急恢复原生任务栏" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="立即关闭替代模式并强制显示系统原生任务栏" Style="{StaticResource RowDesc}" />
+                                        </StackPanel>
+                                        <TextBox x:Name="RestoreTaskbarHotkeyBox" Style="{StaticResource GlassTextBox}" Width="168"
+                                                 HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                 TextChanged="OnHotkeyTextChanged" LostFocus="OnHotkeyCommit" KeyDown="OnHotkeyKeyDown" />
+                                    </Grid>
+
+                                    <Border Background="#18FFFFFF" CornerRadius="8" Padding="10,8" Margin="0,14,0,0">
+                                        <TextBlock x:Name="HotkeyStatusText"
+                                                   Text="输入后按 Enter 或点击空白处生效（示例：Alt+Space、Alt+D、Ctrl+Alt+Shift+T）"
+                                                   FontFamily="{StaticResource AppFont}" FontSize="11"
+                                                   Foreground="{StaticResource GlassTextMuted}" TextWrapping="Wrap" />
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- 5. System & Startup -->
+                        <StackPanel x:Name="PageSystem" Visibility="Collapsed">
+                            <TextBlock Text="桌面图标" Style="{StaticResource CardSectionTitle}" />
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <Grid>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="隐藏桌面图标" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="仅切换图标列表层显隐，绝不影响 Wallpaper Engine 壁纸" Style="{StaticResource RowDesc}" />
+                                        </StackPanel>
+                                        <CheckBox x:Name="HideDesktopIconsCheck" Style="{StaticResource GlassToggleSwitch}"
+                                                  HorizontalAlignment="Right" Checked="OnLiveOptionChanged" Unchecked="OnLiveOptionChanged" />
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="退出时自动恢复桌面图标" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="正常退出或注销时恢复进入前的桌面图标可见状态" Style="{StaticResource RowDesc}" />
+                                        </StackPanel>
+                                        <CheckBox x:Name="RestoreIconsOnExitCheck" Style="{StaticResource GlassToggleSwitch}"
+                                                  HorizontalAlignment="Right" Checked="OnLiveOptionChanged" Unchecked="OnLiveOptionChanged" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="开机自动启动" Style="{StaticResource CardSectionTitle}" />
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <Grid>
+                                        <TextBlock Text="启动模式" Style="{StaticResource RowTitle}" />
+                                        <Border Background="#1CFFFFFF" BorderBrush="#34FFFFFF" BorderThickness="1" CornerRadius="10" Padding="3"
+                                                HorizontalAlignment="Right">
+                                            <StackPanel Orientation="Horizontal">
+                                                <RadioButton x:Name="StartupDisabledRadio" GroupName="StartupModeGroup"
+                                                             Style="{StaticResource GlassSegmentRadio}" Content="关闭"
+                                                             ToolTip="不随系统自动启动" Checked="OnStartupModeChanged" />
+                                                <RadioButton x:Name="StartupStandardRadio" GroupName="StartupModeGroup"
+                                                             Style="{StaticResource GlassSegmentRadio}" Content="标准"
+                                                             ToolTip="普通注册表启动，无需管理员权限" Checked="OnStartupModeChanged" />
+                                                <RadioButton x:Name="StartupHighPriorityRadio" GroupName="StartupModeGroup"
+                                                             Style="{StaticResource GlassSegmentRadio}" Content="高级"
+                                                             ToolTip="计划任务登录即启、免延迟、高优先级、标准用户权限" Checked="OnStartupModeChanged" />
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+                                    <Border Background="#18FFFFFF" CornerRadius="8" Padding="10,8" Margin="0,12,0,0">
+                                        <TextBlock x:Name="StartupStatusText"
+                                                   Text="高级模式通过计划任务实现登录即启、无延迟、高优先级与标准用户权限运行（切换时需 UAC 确认）"
+                                                   FontFamily="{StaticResource AppFont}" FontSize="11"
+                                                   Foreground="{StaticResource GlassTextMuted}" TextWrapping="Wrap" />
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="便携配置数据" Style="{StaticResource CardSectionTitle}" />
+                            <Border Style="{StaticResource SettingsCard}">
+                                <Grid>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock Text="本地数据目录 (/data/)" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="包含应用库、设置 JSON、图标缓存与崩溃日志，可随程序整体迁移" Style="{StaticResource RowDesc}" />
+                                    </StackPanel>
+                                    <Button Content="打开目录" Style="{StaticResource GlassPillButton}"
+                                            HorizontalAlignment="Right" VerticalAlignment="Center" Padding="14,6"
+                                            Click="OnOpenDataFolderClick" />
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- 6. About & Update -->
+                        <StackPanel x:Name="PageAbout" Visibility="Collapsed">
+                            <TextBlock Text="版本信息" Style="{StaticResource CardSectionTitle}" />
+                            <Border Style="{StaticResource SettingsCard}">
+                                <Grid>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border Width="42" Height="42" CornerRadius="11" BorderThickness="1" Margin="0,0,12,0">
+                                            <Border.Background>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                    <GradientStop Color="#FF06B6D4" Offset="0" />
+                                                    <GradientStop Color="#FF3B82F6" Offset="0.5" />
+                                                    <GradientStop Color="#FF7C3AED" Offset="1" />
+                                                </LinearGradientBrush>
+                                            </Border.Background>
+                                            <Border.BorderBrush>
+                                                <SolidColorBrush Color="#66FFFFFF" />
+                                            </Border.BorderBrush>
+                                            <Border Width="24" Height="9" CornerRadius="3.5" Background="#E8FFFFFF"
+                                                    VerticalAlignment="Bottom" Margin="0,0,0,7">
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                    <Ellipse Width="4" Height="4" Fill="#FF0EA5E9" Margin="1.5,0" />
+                                                    <Ellipse Width="4" Height="4" Fill="#FF4F46E5" Margin="1.5,0" />
+                                                    <Ellipse Width="4" Height="4" Fill="#FFA855F7" Margin="1.5,0" />
+                                                </StackPanel>
+                                            </Border>
+                                        </Border>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="DockWindows" FontFamily="{StaticResource AppFont}" FontSize="15"
+                                                       FontWeight="SemiBold" Foreground="{StaticResource GlassTextPrimary}" />
+                                            <TextBlock x:Name="CurrentVersionText" Text="当前版本：v1.1.0"
+                                                       Style="{StaticResource RowDesc}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <Button Content="GitHub 仓库" Style="{StaticResource GlassPillButton}"
+                                            HorizontalAlignment="Right" VerticalAlignment="Center" Padding="14,6"
+                                            Click="OnOpenRepoClick" />
+                                </Grid>
+                            </Border>
+
+                            <TextBlock Text="软件更新" Style="{StaticResource CardSectionTitle}" />
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <Grid>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="启动时自动检查更新" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="静默查询 GitHub Releases，发现新版本时提醒并校验 SHA-256" Style="{StaticResource RowDesc}" />
+                                        </StackPanel>
+                                        <CheckBox x:Name="AutoCheckUpdatesCheck" Style="{StaticResource GlassToggleSwitch}"
+                                                  HorizontalAlignment="Right" Checked="OnLiveOptionChanged" Unchecked="OnLiveOptionChanged" />
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Button x:Name="CheckUpdateButton" Grid.Column="0"
+                                                Content="立即检查更新" Style="{StaticResource GlassPrimaryButton}"
+                                                Padding="14,6" Click="OnCheckUpdatesClick" />
+                                        <TextBlock x:Name="UpdateStatusText" Grid.Column="1"
+                                                   Text="更新时会自动保留 data/ 用户配置与自定义图标"
+                                                   FontFamily="{StaticResource AppFont}" FontSize="11.5"
+                                                   Foreground="{StaticResource GlassTextMuted}"
+                                                   VerticalAlignment="Center" TextWrapping="Wrap" Margin="14,0,0,0" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                </ScrollViewer>
+
+                <!-- Footer -->
+                <Border Grid.Row="2" BorderBrush="#1CFFFFFF" BorderThickness="0,1,0,0" Padding="0,12,0,0" Margin="0,10,0,0">
+                    <Grid>
+                        <TextBlock Text="改动实时生效 · 点「取消」或 Esc 可还原"
+                                   FontFamily="{StaticResource AppFont}" FontSize="11"
+                                   Foreground="{StaticResource GlassTextMuted}" VerticalAlignment="Center" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button Content="取消" Style="{StaticResource GlassPillButton}" Margin="0,0,8,0"
+                                    Padding="18,6" Click="OnCancelClick" />
+                            <Button Content="确定" Style="{StaticResource GlassPrimaryButton}"
+                                    Padding="20,6" Click="OnConfirmClick" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
             </Grid>
-
-            <!-- Settings Body -->
-            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
-                <StackPanel>
-                    <!-- Appearance -->
-                    <TextBlock Text="外观与毛玻璃" FontFamily="{StaticResource AppFont}" FontSize="13" FontWeight="SemiBold"
-                               Foreground="#CC93C5FD" Margin="0,0,0,8" />
-                    <Border Background="#18FFFFFF" BorderBrush="#28FFFFFF" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,14">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,10">
-                                <TextBlock Text="毛玻璃风格" VerticalAlignment="Center"
-                                           FontFamily="{StaticResource AppFont}" FontSize="12.5" Foreground="{StaticResource GlassTextPrimary}" />
-                                <ComboBox x:Name="BackdropStyleCombo" Style="{StaticResource GlassComboBox}" Width="245" HorizontalAlignment="Right"
-                                          SelectionChanged="OnLiveOptionChanged" />
-                            </Grid>
-                            <Grid Margin="0,0,0,10">
-                                <TextBlock Text="Dock 外观样式" VerticalAlignment="Center"
-                                           FontFamily="{StaticResource AppFont}" FontSize="12.5" Foreground="{StaticResource GlassTextPrimary}" />
-                                <Border Background="#1CFFFFFF" BorderBrush="#36FFFFFF" BorderThickness="1" CornerRadius="10" Padding="3" HorizontalAlignment="Right">
-                                    <StackPanel Orientation="Horizontal">
-                                        <RadioButton x:Name="ShapeRoundedRectRadio" GroupName="DockShapeGroup"
-                                                     Style="{StaticResource GlassSegmentRadio}" Content="圆角方形"
-                                                     ToolTip="经典圆角矩形毛玻璃底栏"
-                                                     Checked="OnLiveOptionChanged" />
-                                        <RadioButton x:Name="ShapeCapsuleRadio" GroupName="DockShapeGroup"
-                                                     Style="{StaticResource GlassSegmentRadio}" Content="椭圆形"
-                                                     ToolTip="两端全圆角胶囊样式底栏"
-                                                     Checked="OnLiveOptionChanged" />
-                                        <RadioButton x:Name="ShapeBottomLineRadio" GroupName="DockShapeGroup"
-                                                     Style="{StaticResource GlassSegmentRadio}" Content="底部线条"
-                                                     ToolTip="无底板背景，仅在停靠边缘显示一条柔光线条"
-                                                     Checked="OnLiveOptionChanged" />
-                                    </StackPanel>
-                                </Border>
-                            </Grid>
-                            <Grid Margin="0,0,0,10">
-                                <TextBlock x:Name="DockBarSizeLabel" Text="Dock 栏大小：64 px"
-                                           VerticalAlignment="Center"
-                                           FontFamily="{StaticResource AppFont}" FontSize="12.5" Foreground="{StaticResource GlassTextPrimary}" />
-                                <Slider x:Name="DockBarSizeSlider" Style="{StaticResource GlassSlider}" Width="190" HorizontalAlignment="Right"
-                                        Minimum="44" Maximum="108" ValueChanged="OnLiveOptionChanged" />
-                            </Grid>
-                            <Grid Margin="0,0,0,10">
-                                <TextBlock x:Name="DockIconScaleLabel" Text="Dock 图标大小：68%（44 px）"
-                                           VerticalAlignment="Center"
-                                           FontFamily="{StaticResource AppFont}" FontSize="12.5" Foreground="{StaticResource GlassTextPrimary}" />
-                                <Slider x:Name="DockIconScaleSlider" Style="{StaticResource GlassSlider}" Width="190" HorizontalAlignment="Right"
-                                        Minimum="45" Maximum="84" ValueChanged="OnLiveOptionChanged" />
-                            </Grid>
-                            <Grid Margin="0,0,0,10">
-                                <TextBlock Text="Dock 布局密度" VerticalAlignment="Center"
-                                           FontFamily="{StaticResource AppFont}" FontSize="12.5" Foreground="{StaticResource GlassTextPrimary}" />
-                                <Border Background="#1CFFFFFF" BorderBrush="#36FFFFFF" BorderThickness="1" CornerRadius="10" Padding="3" HorizontalAlignment="Right">
-                                    <StackPanel Orientation="Horizontal">
-                                        <RadioButton x:Name="DensityCompactRadio" GroupName="DockDensityGroup"
-                                                     Style="{StaticResource GlassSegmentRadio}" Content="紧凑"
-                                                     ToolTip="仅调整图标与边距间距，不改变 Dock 栏高度/宽度"
-                                                     Checked="OnLiveOptionChanged" />
-                                        <RadioButton x:Name="DensityStandardRadio" GroupName="DockDensityGroup"
-                                                     Style="{StaticResource GlassSegmentRadio}" Content="标准"
-                                                     ToolTip="仅调整图标与边距间距，不改变 Dock 栏高度/宽度（推荐）"
-                                                     Checked="OnLiveOptionChanged" />
-                                        <RadioButton x:Name="DensityComfortableRadio" GroupName="DockDensityGroup"
-                                                     Style="{StaticResource GlassSegmentRadio}" Content="宽松"
-                                                     ToolTip="仅调整图标与边距间距，不改变 Dock 栏高度/宽度"
-                                                     Checked="OnLiveOptionChanged" />
-                                    </StackPanel>
-                                </Border>
-                            </Grid>
-                            <Grid Margin="0,0,0,10">
-                                <TextBlock x:Name="DockOpacityLabel" Text="Dock 玻璃底色浓度：12%"
-                                           FontFamily="{StaticResource AppFont}" FontSize="12.5" Foreground="{StaticResource GlassTextPrimary}" />
-                                <Slider x:Name="DockOpacitySlider" Style="{StaticResource GlassSlider}" Width="190" HorizontalAlignment="Right"
-                                        Minimum="0" Maximum="90" ValueChanged="OnLiveOptionChanged" />
-                            </Grid>
-                            <Grid Margin="0,0,0,10">
-                                <TextBlock x:Name="LaunchpadOpacityLabel" Text="启动台玻璃底色浓度：18%"
-                                           FontFamily="{StaticResource AppFont}" FontSize="12.5" Foreground="{StaticResource GlassTextPrimary}" />
-                                <Slider x:Name="LaunchpadOpacitySlider" Style="{StaticResource GlassSlider}" Width="190" HorizontalAlignment="Right"
-                                        Minimum="0" Maximum="90" ValueChanged="OnLiveOptionChanged" />
-                            </Grid>
-                            <TextBlock Text="提示：0% 为最通透纯玻璃；三种玻璃风格均支持实时调节底色浓度"
-                                       FontFamily="{StaticResource AppFont}" FontSize="11"
-                                       Foreground="{StaticResource GlassTextMuted}" Margin="0,-4,0,10" />
-                            <CheckBox x:Name="ShowTooltipCheck" Style="{StaticResource GlassCheckBox}"
-                                      Content="悬停 Dock 图标时显示名称气泡"
-                                      Checked="OnLiveOptionChanged" Unchecked="OnLiveOptionChanged" />
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Position & Display -->
-                    <TextBlock Text="位置与显示器" FontFamily="{StaticResource AppFont}" FontSize="13" FontWeight="SemiBold"
-                               Foreground="#CC93C5FD" Margin="0,0,0,8" />
-                    <Border Background="#18FFFFFF" BorderBrush="#28FFFFFF" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,14">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,10">
-                                <TextBlock Text="停靠边缘" VerticalAlignment="Center"
-                                           FontFamily="{StaticResource AppFont}" FontSize="12.5" Foreground="{StaticResource GlassTextPrimary}" />
-                                <ComboBox x:Name="EdgeCombo" Style="{StaticResource GlassComboBox}" Width="210" HorizontalAlignment="Right"
-                                          SelectionChanged="OnLiveOptionChanged" />
-                            </Grid>
-                            <Grid Margin="0,0,0,10">
-                                <TextBlock Text="固定显示器" VerticalAlignment="Center"
-                                           FontFamily="{StaticResource AppFont}" FontSize="12.5" Foreground="{StaticResource GlassTextPrimary}" />
-                                <ComboBox x:Name="MonitorCombo" Style="{StaticResource GlassComboBox}" Width="210" HorizontalAlignment="Right"
-                                          SelectionChanged="OnLiveOptionChanged" />
-                            </Grid>
-                            <Grid>
-                                <TextBlock x:Name="EdgeMarginLabel" Text="边缘安全间距：10 px"
-                                           FontFamily="{StaticResource AppFont}" FontSize="12.5" Foreground="{StaticResource GlassTextPrimary}" />
-                                <Slider x:Name="EdgeMarginSlider" Style="{StaticResource GlassSlider}" Width="190" HorizontalAlignment="Right"
-                                        Minimum="2" Maximum="40" ValueChanged="OnLiveOptionChanged" />
-                            </Grid>
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Smart Auto Hide -->
-                    <TextBlock Text="智能避让与防误触" FontFamily="{StaticResource AppFont}" FontSize="13" FontWeight="SemiBold"
-                               Foreground="#CC93C5FD" Margin="0,0,0,8" />
-                    <Border Background="#18FFFFFF" BorderBrush="#28FFFFFF" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,14">
-                        <StackPanel>
-                            <CheckBox x:Name="SmartAutoHideCheck" Style="{StaticResource GlassCheckBox}"
-                                      Content="被窗口遮挡时自动隐藏 Dock" Margin="0,0,0,8"
-                                      Checked="OnLiveOptionChanged" Unchecked="OnLiveOptionChanged" />
-                            <CheckBox x:Name="HideInFullscreenCheck" Style="{StaticResource GlassCheckBox}"
-                                      Content="全屏游戏或视频时自动隐藏（零注入）" Margin="0,0,0,10"
-                                      Checked="OnLiveOptionChanged" Unchecked="OnLiveOptionChanged" />
-                            <Grid>
-                                <TextBlock x:Name="HoverDelayLabel" Text="贴边停留唤出延迟：350 ms"
-                                           FontFamily="{StaticResource AppFont}" FontSize="12.5" Foreground="{StaticResource GlassTextPrimary}" />
-                                <Slider x:Name="HoverDelaySlider" Style="{StaticResource GlassSlider}" Width="190" HorizontalAlignment="Right"
-                                        Minimum="0" Maximum="1200" ValueChanged="OnLiveOptionChanged" />
-                            </Grid>
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Global Hotkeys -->
-                    <TextBlock Text="全局快捷键" FontFamily="{StaticResource AppFont}" FontSize="13" FontWeight="SemiBold"
-                               Foreground="#CC93C5FD" Margin="0,0,0,8" />
-                    <Border Background="#18FFFFFF" BorderBrush="#28FFFFFF" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,14">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,8">
-                                <TextBlock Text="呼出 / 关闭启动台" VerticalAlignment="Center"
-                                           FontFamily="{StaticResource AppFont}" FontSize="12.5" Foreground="{StaticResource GlassTextPrimary}" />
-                                <TextBox x:Name="LaunchpadHotkeyBox" Style="{StaticResource GlassTextBox}" Width="160" HorizontalAlignment="Right"
-                                         TextChanged="OnHotkeyTextChanged"
-                                         LostFocus="OnHotkeyCommit"
-                                         KeyDown="OnHotkeyKeyDown" />
-                            </Grid>
-                            <Grid Margin="0,0,0,6">
-                                <TextBlock Text="显示 / 隐藏 Dock" VerticalAlignment="Center"
-                                           FontFamily="{StaticResource AppFont}" FontSize="12.5" Foreground="{StaticResource GlassTextPrimary}" />
-                                <TextBox x:Name="DockHotkeyBox" Style="{StaticResource GlassTextBox}" Width="160" HorizontalAlignment="Right"
-                                         TextChanged="OnHotkeyTextChanged"
-                                         LostFocus="OnHotkeyCommit"
-                                         KeyDown="OnHotkeyKeyDown" />
-                            </Grid>
-                            <TextBlock x:Name="HotkeyStatusText"
-                                       Text="输入后按 Enter 或点击空白处生效（示例：Alt+Space、Alt+D）"
-                                       FontFamily="{StaticResource AppFont}" FontSize="11" Foreground="{StaticResource GlassTextMuted}" />
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Desktop & System -->
-                    <TextBlock Text="桌面与系统" FontFamily="{StaticResource AppFont}" FontSize="13" FontWeight="SemiBold"
-                               Foreground="#CC93C5FD" Margin="0,0,0,8" />
-                    <Border Background="#18FFFFFF" BorderBrush="#28FFFFFF" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,10">
-                        <StackPanel>
-                            <CheckBox x:Name="HideDesktopIconsCheck" Style="{StaticResource GlassCheckBox}"
-                                      Content="隐藏桌面图标（仅隐藏图标层，兼容 Wallpaper Engine）" Margin="0,0,0,8"
-                                      Checked="OnLiveOptionChanged" Unchecked="OnLiveOptionChanged" />
-                            <CheckBox x:Name="RestoreIconsOnExitCheck" Style="{StaticResource GlassCheckBox}"
-                                      Content="退出 DockWindows 时自动恢复桌面图标" Margin="0,0,0,8"
-                                      Checked="OnLiveOptionChanged" Unchecked="OnLiveOptionChanged" />
-                            <Grid Margin="0,0,0,6">
-                                <TextBlock Text="开机自动启动" VerticalAlignment="Center"
-                                           FontFamily="{StaticResource AppFont}" FontSize="12.5" Foreground="{StaticResource GlassTextPrimary}" />
-                                <Border Background="#1CFFFFFF" BorderBrush="#36FFFFFF" BorderThickness="1" CornerRadius="10" Padding="3" HorizontalAlignment="Right">
-                                    <StackPanel Orientation="Horizontal">
-                                        <RadioButton x:Name="StartupDisabledRadio" GroupName="StartupModeGroup"
-                                                     Style="{StaticResource GlassSegmentRadio}" Content="关闭"
-                                                     ToolTip="不随系统自动启动"
-                                                     Checked="OnStartupModeChanged" />
-                                        <RadioButton x:Name="StartupStandardRadio" GroupName="StartupModeGroup"
-                                                     Style="{StaticResource GlassSegmentRadio}" Content="标准"
-                                                     ToolTip="普通注册表启动，无需管理员权限"
-                                                     Checked="OnStartupModeChanged" />
-                                        <RadioButton x:Name="StartupHighPriorityRadio" GroupName="StartupModeGroup"
-                                                     Style="{StaticResource GlassSegmentRadio}" Content="高级"
-                                                     ToolTip="类似 Wallpaper Engine 高优先级启动：计划任务登录即启、免延迟、高优先级、标准用户权限（切换时需 UAC 授权写入计划任务）"
-                                                     Checked="OnStartupModeChanged" />
-                                    </StackPanel>
-                                </Border>
-                            </Grid>
-                            <TextBlock x:Name="StartupStatusText"
-                                       Text="高级模式通过计划任务实现登录即启、无延迟、高优先级与标准用户权限运行（切换时需 UAC 确认）"
-                                       FontFamily="{StaticResource AppFont}" FontSize="11"
-                                       Foreground="{StaticResource GlassTextMuted}"
-                                       TextWrapping="Wrap" Margin="0,0,0,12" />
-                            <Button Content="打开便携配置目录 (/data/)" Style="{StaticResource GlassPillButton}"
-                                    HorizontalAlignment="Left" Click="OnOpenDataFolderClick" />
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Software Update -->
-                    <TextBlock Text="软件更新" FontFamily="{StaticResource AppFont}" FontSize="13" FontWeight="SemiBold"
-                               Foreground="#CC93C5FD" Margin="0,4,0,8" />
-                    <Border Background="#18FFFFFF" BorderBrush="#28FFFFFF" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,10">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,10">
-                                <TextBlock x:Name="CurrentVersionText"
-                                           Text="当前版本：v1.1.0"
-                                           VerticalAlignment="Center"
-                                           FontFamily="{StaticResource AppFont}" FontSize="12.5"
-                                           Foreground="{StaticResource GlassTextPrimary}" />
-                                <Button Content="GitHub 仓库" Style="{StaticResource GlassPillButton}"
-                                        HorizontalAlignment="Right" Padding="10,4"
-                                        Click="OnOpenRepoClick" />
-                            </Grid>
-                            <CheckBox x:Name="AutoCheckUpdatesCheck" Style="{StaticResource GlassCheckBox}"
-                                      Content="启动时自动检查 GitHub 新版本" Margin="0,0,0,10"
-                                      Checked="OnLiveOptionChanged" Unchecked="OnLiveOptionChanged" />
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Button x:Name="CheckUpdateButton" Grid.Column="0"
-                                        Content="立即检查更新" Style="{StaticResource GlassPillButton}"
-                                        Click="OnCheckUpdatesClick" />
-                                <TextBlock x:Name="UpdateStatusText" Grid.Column="1"
-                                           Text="通过 GitHub Releases 检查更新，更新时会保留 data/ 配置"
-                                           FontFamily="{StaticResource AppFont}" FontSize="11"
-                                           Foreground="{StaticResource GlassTextMuted}"
-                                           VerticalAlignment="Center"
-                                           TextWrapping="Wrap"
-                                           Margin="12,0,0,0" />
-                            </Grid>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-            </ScrollViewer>
-
-            <!-- Footer -->
-            <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-                <Button Content="取消" Style="{StaticResource GlassPillButton}" Margin="0,0,8,0" Click="OnCancelClick" />
-                <Button Content="确定" Style="{StaticResource GlassPrimaryButton}" Click="OnConfirmClick" />
-            </StackPanel>
         </Grid>
     </Border>
 </Window>

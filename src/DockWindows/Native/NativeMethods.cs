@@ -14,6 +14,10 @@ internal static class NativeMethods
     public const nint WS_EX_TOOLWINDOW = 0x00000080;
     public const nint WS_EX_NOACTIVATE = 0x08000000;
     public const nint WS_EX_APPWINDOW = 0x00040000;
+    public const int WS_POPUP = unchecked((int)0x80000000);
+    public const int WS_CHILD = 0x40000000;
+    public const int WS_EX_TOPMOST = 0x00000008;
+    public const int MSGFLT_ALLOW = 1;
 
     // ShowWindow Commands
     public const int SW_HIDE = 0;
@@ -24,20 +28,48 @@ internal static class NativeMethods
 
     // Window Messages
     public const int WM_ACTIVATE = 0x0006;
+    public const int WM_CLOSE = 0x0010;
     public const int WM_SETTINGCHANGE = 0x001A;
     public const int WM_MOUSEACTIVATE = 0x0021;
     public const int WM_DISPLAYCHANGE = 0x007E;
+    public const int WM_GETICON = 0x007F;
+    public const int WM_COPYGLOBALDATA = 0x0049;
+    public const int WM_COPYDATA = 0x004A;
+    public const int WM_CONTEXTMENU = 0x007B;
     public const int WM_LBUTTONDOWN = 0x0201;
+    public const int WM_LBUTTONUP = 0x0202;
     public const int WM_LBUTTONDBLCLK = 0x0203;
+    public const int WM_RBUTTONDOWN = 0x0204;
+    public const int WM_RBUTTONUP = 0x0205;
+    public const int WM_MBUTTONUP = 0x0208;
     public const int WM_HOTKEY = 0x0312;
+    public const uint NIN_SELECT = 0x0400;
+
+    // Window Icon Constants
+    public const int ICON_SMALL = 0;
+    public const int ICON_BIG = 1;
+    public const int ICON_SMALL2 = 2;
+    public const int GCLP_HICON = -14;
+    public const int GCLP_HICONSM = -34;
+    public const uint SMTO_ABORTIFHUNG = 0x0002;
+    public const uint GW_OWNER = 4;
+
+    // DWM Thumbnail Flags
+    public const uint DWM_TNP_RECTDESTINATION = 0x00000001;
+    public const uint DWM_TNP_RECTSOURCE = 0x00000002;
+    public const uint DWM_TNP_OPACITY = 0x00000004;
+    public const uint DWM_TNP_VISIBLE = 0x00000008;
+    public const uint DWM_TNP_SOURCECLIENTAREAONLY = 0x00000010;
 
     // SystemParametersInfo Actions
     public const nint SPI_SETWORKAREA = 0x002F;
 
     // SetWindowPos Flags & Special Handles
     public static readonly nint HWND_TOPMOST = new(-1);
+    public static readonly nint HWND_BROADCAST = new(0xFFFF);
     public const uint SWP_NOSIZE = 0x0001;
     public const uint SWP_NOMOVE = 0x0002;
+    public const uint SWP_NOZORDER = 0x0004;
     public const uint SWP_NOACTIVATE = 0x0010;
 
     // AppBar Messages & States
@@ -101,6 +133,74 @@ internal static class NativeMethods
     public const uint MOD_SHIFT = 0x0004;
     public const uint MOD_WIN = 0x0008;
     public const uint MOD_NOREPEAT = 0x4000;
+
+    // SendInput Constants
+    public const uint INPUT_KEYBOARD = 1;
+    public const uint KEYEVENTF_KEYUP = 0x0002;
+    public const ushort VK_RETURN = 0x0D;
+    public const ushort VK_A = 0x41;
+    public const ushort VK_B = 0x42;
+    public const ushort VK_D = 0x44;
+    public const ushort VK_N = 0x4E;
+    public const ushort VK_LWIN = 0x5B;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MOUSEINPUT
+    {
+        public int dx;
+        public int dy;
+        public uint mouseData;
+        public uint dwFlags;
+        public uint time;
+        public nint dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KEYBDINPUT
+    {
+        public ushort wVk;
+        public ushort wScan;
+        public uint dwFlags;
+        public uint time;
+        public nint dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct HARDWAREINPUT
+    {
+        public uint uMsg;
+        public ushort wParamL;
+        public ushort wParamH;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    public struct InputUnion
+    {
+        [FieldOffset(0)]
+        public MOUSEINPUT mi;
+        [FieldOffset(0)]
+        public KEYBDINPUT ki;
+        [FieldOffset(0)]
+        public HARDWAREINPUT hi;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct INPUT
+    {
+        public uint type;
+        public InputUnion U;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SYSTEM_POWER_STATUS
+    {
+        public byte ACLineStatus;
+        public byte BatteryFlag;
+        public byte BatteryLifePercent;
+        public byte SystemStatusFlag;
+        public int BatteryLifeTime;
+        public int BatteryFullLifeTime;
+    }
 
     // Shell Icon & Item Flags
     public const uint SIGDN_NORMALDISPLAY = 0x00000000;
@@ -176,6 +276,46 @@ internal static class NativeMethods
         public nint lParam;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DWM_THUMBNAIL_PROPERTIES
+    {
+        public uint dwFlags;
+        public RECT rcDestination;
+        public RECT rcSource;
+        public byte opacity;
+        [MarshalAs(UnmanagedType.Bool)]
+        public bool fVisible;
+        [MarshalAs(UnmanagedType.Bool)]
+        public bool fSourceClientAreaOnly;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct COPYDATASTRUCT
+    {
+        public nint dwData;
+        public int cbData;
+        public nint lpData;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct WNDCLASSEXW
+    {
+        public uint cbSize;
+        public uint style;
+        public nint lpfnWndProc;
+        public int cbClsExtra;
+        public int cbWndExtra;
+        public nint hInstance;
+        public nint hIcon;
+        public nint hCursor;
+        public nint hbrBackground;
+        public string? lpszMenuName;
+        public string lpszClassName;
+        public nint hIconSm;
+    }
+
+    public delegate nint WndProcDelegate(nint hWnd, uint msg, nint wParam, nint lParam);
+
     public delegate bool EnumWindowsProc(nint hWnd, nint lParam);
 
     // DWM
@@ -190,6 +330,18 @@ internal static class NativeMethods
 
     [DllImport("dwmapi.dll")]
     public static extern int DwmGetWindowAttribute(nint hWnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmRegisterThumbnail(nint hwndDestination, nint hwndSource, out nint phThumbnailId);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmUnregisterThumbnail(nint hThumbnailId);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmQueryThumbnailSourceSize(nint hThumbnailId, out SIZE pSize);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmUpdateThumbnailProperties(nint hThumbnailId, ref DWM_THUMBNAIL_PROPERTIES ptnProperties);
 
     // User32
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
@@ -302,7 +454,76 @@ internal static class NativeMethods
     public static extern nint GetParent(nint hWnd);
 
     [DllImport("user32.dll")]
+    public static extern nint GetWindow(nint hWnd, uint uCmd);
+
+    [DllImport("user32.dll")]
     public static extern nint GetAncestor(nint hWnd, uint gaFlags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool PostMessage(nint hWnd, uint msg, nint wParam, nint lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern nint SendMessageTimeout(
+        nint hWnd,
+        uint msg,
+        nint wParam,
+        nint lParam,
+        uint fuFlags,
+        uint uTimeout,
+        out nint lpdwResult);
+
+    [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW")]
+    private static extern nint GetClassLongPtr64(nint hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "GetClassLongW")]
+    private static extern uint GetClassLong32(nint hWnd, int nIndex);
+
+    public static nint GetClassLongPtr(nint hWnd, int nIndex)
+        => nint.Size == 8 ? GetClassLongPtr64(hWnd, nIndex) : (nint)GetClassLong32(hWnd, nIndex);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern uint RegisterWindowMessage(string lpString);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern ushort RegisterClassExW(ref WNDCLASSEXW lpwcx);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool UnregisterClassW(string lpClassName, nint hInstance);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern nint CreateWindowExW(
+        int dwExStyle,
+        string lpClassName,
+        string? lpWindowName,
+        int dwStyle,
+        int X,
+        int Y,
+        int nWidth,
+        int nHeight,
+        nint hWndParent,
+        nint hMenu,
+        nint hInstance,
+        nint lpParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool DestroyWindow(nint hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern nint DefWindowProcW(nint hWnd, uint msg, nint wParam, nint lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SendNotifyMessageW(nint hWnd, uint msg, nint wParam, nint lParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool ChangeWindowMessageFilterEx(nint hWnd, uint message, uint action, nint pChangeFilterStruct);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -313,8 +534,15 @@ internal static class NativeMethods
     public static extern bool UnregisterHotKey(nint hWnd, int id);
 
     // Kernel32
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    public static extern nint GetModuleHandleW(string? lpModuleName);
+
     [DllImport("kernel32.dll")]
     public static extern uint GetCurrentThreadId();
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS lpSystemPowerStatus);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern nint OpenProcess(uint dwDesiredAccess, [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle, uint dwProcessId);
@@ -557,6 +785,49 @@ internal static class NativeMethods
             }
         }
         return candidate;
+    }
+
+    public static nint FindExternalWindowByClass(string className, uint ownPid)
+    {
+        nint hWnd = 0;
+        while ((hWnd = FindWindowEx(0, hWnd, className, null)) != 0)
+        {
+            GetWindowThreadProcessId(hWnd, out uint pid);
+            if (pid != 0 && pid != ownPid)
+            {
+                return hWnd;
+            }
+        }
+        return 0;
+    }
+
+    public static bool RequestCloseWindow(nint hWnd)
+    {
+        if (hWnd == 0 || !IsWindow(hWnd))
+        {
+            return false;
+        }
+        return PostMessage(hWnd, WM_CLOSE, 0, 0);
+    }
+
+    public static bool SendKeyTap(ushort vk)
+    {
+        var inputs = new INPUT[2];
+        inputs[0] = new INPUT { type = INPUT_KEYBOARD, U = new InputUnion { ki = new KEYBDINPUT { wVk = vk } } };
+        inputs[1] = new INPUT { type = INPUT_KEYBOARD, U = new InputUnion { ki = new KEYBDINPUT { wVk = vk, dwFlags = KEYEVENTF_KEYUP } } };
+        int cbSize = Marshal.SizeOf<INPUT>();
+        return SendInput((uint)inputs.Length, inputs, cbSize) == inputs.Length;
+    }
+
+    public static bool SendWinChord(ushort vk)
+    {
+        var inputs = new INPUT[4];
+        inputs[0] = new INPUT { type = INPUT_KEYBOARD, U = new InputUnion { ki = new KEYBDINPUT { wVk = VK_LWIN } } };
+        inputs[1] = new INPUT { type = INPUT_KEYBOARD, U = new InputUnion { ki = new KEYBDINPUT { wVk = vk } } };
+        inputs[2] = new INPUT { type = INPUT_KEYBOARD, U = new InputUnion { ki = new KEYBDINPUT { wVk = vk, dwFlags = KEYEVENTF_KEYUP } } };
+        inputs[3] = new INPUT { type = INPUT_KEYBOARD, U = new InputUnion { ki = new KEYBDINPUT { wVk = VK_LWIN, dwFlags = KEYEVENTF_KEYUP } } };
+        int cbSize = Marshal.SizeOf<INPUT>();
+        return SendInput((uint)inputs.Length, inputs, cbSize) == inputs.Length;
     }
 
     public static bool MinimizeWindow(nint hWnd)

@@ -20,7 +20,7 @@ public partial class SettingsWindow : Window
     private readonly AppSettings _working;
     private readonly string _dataDirectory;
     private readonly Action<AppSettings> _onLiveApply;
-    private readonly Func<string, string, (bool Success, string Message)> _onApplyHotkeys;
+    private readonly Func<string, string, string, (bool Success, string Message)> _onApplyHotkeys;
     private readonly Func<StartupMode, Task<StartupApplyResult>> _onApplyStartupMode;
     private readonly Func<Task<UpdateCheckResult>> _onCheckUpdates;
     private readonly Action<ReleaseInfo> _onOpenUpdateDialog;
@@ -36,7 +36,7 @@ public partial class SettingsWindow : Window
         string dataDirectory,
         StartupMode activeStartupMode,
         Action<AppSettings> onLiveApply,
-        Func<string, string, (bool Success, string Message)> onApplyHotkeys,
+        Func<string, string, string, (bool Success, string Message)> onApplyHotkeys,
         Func<StartupMode, Task<StartupApplyResult>> onApplyStartupMode,
         Func<Task<UpdateCheckResult>> onCheckUpdates,
         Action<ReleaseInfo> onOpenUpdateDialog)
@@ -100,18 +100,100 @@ public partial class SettingsWindow : Window
 
         ShowTooltipCheck.IsChecked = _working.ShowHoverTooltip;
         SmartAutoHideCheck.IsChecked = _working.SmartAutoHide;
+        AlwaysAutoHideCheck.IsChecked = _working.AlwaysAutoHide;
+        SmartAutoHideCheck.IsEnabled = !_working.AlwaysAutoHide;
         HideInFullscreenCheck.IsChecked = _working.HideInFullscreen;
+        TaskbarReplacementModeCheck.IsChecked = _working.TaskbarReplacementMode;
+        RestoreTaskbarOnExitCheck.IsChecked = _working.RestoreTaskbarOnExit;
+        ShowUnpinnedRunningAppsCheck.IsChecked = _working.ShowUnpinnedRunningApps;
+        ShowWindowThumbnailsCheck.IsChecked = _working.ShowWindowThumbnails;
         LaunchpadHotkeyBox.Text = _working.LaunchpadHotkey;
         DockHotkeyBox.Text = _working.DockHotkey;
+        RestoreTaskbarHotkeyBox.Text = _working.RestoreTaskbarHotkey;
         HideDesktopIconsCheck.IsChecked = _working.HideDesktopIcons;
         RestoreIconsOnExitCheck.IsChecked = _working.RestoreDesktopIconsOnExit;
         AutoCheckUpdatesCheck.IsChecked = _working.AutoCheckUpdates;
-        CurrentVersionText.Text = $"当前版本：{UpdateService.FormatVersion(UpdateService.GetCurrentVersion())}";
+        string verText = UpdateService.FormatVersion(UpdateService.GetCurrentVersion());
+        CurrentVersionText.Text = $"当前版本：{verText}";
+        SidebarVersionText.Text = verText;
         ApplyStartupModeRadios(_activeStartupMode);
         UpdateStartupStatusLabel(_activeStartupMode, null, isWarning: false);
+        UpdateTaskbarSubCheckStates();
+        ShowCategoryPage("Appearance");
 
         UpdateLabels();
         _isInitializing = false;
+    }
+
+    private void OnNavCategoryChanged(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing || sender is not RadioButton { Tag: string key })
+        {
+            return;
+        }
+        ShowCategoryPage(key);
+    }
+
+    private void ShowCategoryPage(string key)
+    {
+        if (PageAppearance is null)
+        {
+            return;
+        }
+
+        PageAppearance.Visibility = key == "Appearance" ? Visibility.Visible : Visibility.Collapsed;
+        PagePosition.Visibility = key == "Position" ? Visibility.Visible : Visibility.Collapsed;
+        PageTaskbar.Visibility = key == "Taskbar" ? Visibility.Visible : Visibility.Collapsed;
+        PageHotkeys.Visibility = key == "Hotkeys" ? Visibility.Visible : Visibility.Collapsed;
+        PageSystem.Visibility = key == "System" ? Visibility.Visible : Visibility.Collapsed;
+        PageAbout.Visibility = key == "About" ? Visibility.Visible : Visibility.Collapsed;
+
+        (string title, string subtitle) = key switch
+        {
+            "Position" => ("位置与避让", "设置停靠边缘、多显示器与自动隐藏防误触策略"),
+            "Taskbar" => ("替代任务栏", "零注入隐藏当前屏幕原生任务栏并启用完整任务栏组件"),
+            "Hotkeys" => ("全局快捷键", "自定义启动台、Dock 显隐与紧急恢复热键"),
+            "System" => ("系统与启动", "管理桌面图标显隐、开机自启动与便携数据目录"),
+            "About" => ("关于与更新", "查看版本信息并从 GitHub Releases 检查更新"),
+            _ => ("外观与毛玻璃", "定制 Dock 材质、外观样式、尺寸比例与通透度")
+        };
+
+        PageTitleText.Text = title;
+        PageSubtitleText.Text = subtitle;
+        SettingsScrollViewer?.ScrollToTop();
+    }
+
+    public void SyncTaskbarReplacementCheckbox(bool enabled)
+    {
+        if (_isInitializing || TaskbarReplacementModeCheck.IsChecked == enabled)
+        {
+            return;
+        }
+        _isInitializing = true;
+        try
+        {
+            TaskbarReplacementModeCheck.IsChecked = enabled;
+            _working.TaskbarReplacementMode = enabled;
+            UpdateTaskbarSubCheckStates();
+        }
+        finally
+        {
+            _isInitializing = false;
+        }
+    }
+
+    private void UpdateTaskbarSubCheckStates()
+    {
+        if (ShowUnpinnedRunningAppsCheck is null || ShowWindowThumbnailsCheck is null || TaskbarReplacementHintText is null)
+        {
+            return;
+        }
+        bool replaceOn = TaskbarReplacementModeCheck.IsChecked == true;
+        ShowUnpinnedRunningAppsCheck.IsEnabled = !replaceOn;
+        ShowWindowThumbnailsCheck.IsEnabled = !replaceOn;
+        TaskbarReplacementHintText.Text = replaceOn
+            ? "已启用替代模式：运行中应用区与 DWM 缩略图预览已自动联动开启；按紧急热键或 --restore-taskbar 可随时恢复原生任务栏"
+            : "提示：开启「替代任务栏模式」后将自动启用以上全部能力；也可随时用紧急热键或 --restore-taskbar 恢复";
     }
 
     public void SyncDesktopIconsCheckbox(bool hidden)
@@ -125,6 +207,60 @@ public partial class SettingsWindow : Window
         {
             HideDesktopIconsCheck.IsChecked = hidden;
             _working.HideDesktopIcons = hidden;
+        }
+        finally
+        {
+            _isInitializing = false;
+        }
+    }
+
+    public void SyncAlwaysAutoHideCheckbox(bool enabled)
+    {
+        if (_isInitializing || AlwaysAutoHideCheck.IsChecked == enabled)
+        {
+            return;
+        }
+        _isInitializing = true;
+        try
+        {
+            AlwaysAutoHideCheck.IsChecked = enabled;
+            _working.AlwaysAutoHide = enabled;
+            SmartAutoHideCheck.IsEnabled = !enabled;
+        }
+        finally
+        {
+            _isInitializing = false;
+        }
+    }
+
+    internal static void MergeLaunchpadSettings(AppSettings target, AppSettings latest)
+    {
+        target.LaunchpadOpacity = latest.LaunchpadOpacity;
+        target.LaunchpadIconSize = latest.LaunchpadIconSize;
+        target.BackdropStyle = latest.BackdropStyle;
+    }
+
+    public void SyncFromLaunchpad(AppSettings latest)
+    {
+        if (_isInitializing || _isClosed)
+        {
+            return;
+        }
+        _isInitializing = true;
+        try
+        {
+            MergeLaunchpadSettings(_working, latest);
+            MergeLaunchpadSettings(_originalSettings, latest);
+            LaunchpadOpacitySlider.Value = Math.Round(latest.LaunchpadOpacity * 100);
+            if (BackdropStyleCombo.ItemsSource is IEnumerable<OptionItem<GlassBackdropStyle>> items)
+            {
+                var match = items.FirstOrDefault(b => b.Value == latest.BackdropStyle);
+                if (match is not null)
+                {
+                    BackdropStyleCombo.SelectedItem = match;
+                }
+            }
+            UpdateLabels();
         }
         finally
         {
@@ -164,9 +300,11 @@ public partial class SettingsWindow : Window
 
         string lpKey = LaunchpadHotkeyBox.Text.Trim();
         string dockKey = DockHotkeyBox.Text.Trim();
+        string restoreKey = RestoreTaskbarHotkeyBox.Text.Trim();
 
         bool lpOk = GlobalHotkeyService.TryParseHotkey(lpKey, out uint mod1, out uint vk1, out string? err1);
         bool dockOk = GlobalHotkeyService.TryParseHotkey(dockKey, out uint mod2, out uint vk2, out string? err2);
+        bool restoreOk = GlobalHotkeyService.TryParseHotkey(restoreKey, out uint mod3, out uint vk3, out string? err3);
 
         if (!lpOk)
         {
@@ -180,9 +318,15 @@ public partial class SettingsWindow : Window
             HotkeyStatusText.Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36));
             return;
         }
-        if (mod1 == mod2 && vk1 == vk2)
+        if (!restoreOk)
         {
-            HotkeyStatusText.Text = "启动台快捷键与 Dock 快捷键不能相同";
+            HotkeyStatusText.Text = $"恢复任务栏快捷键无效：{err3}";
+            HotkeyStatusText.Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36));
+            return;
+        }
+        if ((mod1 == mod2 && vk1 == vk2) || (mod1 == mod3 && vk1 == vk3) || (mod2 == mod3 && vk2 == vk3))
+        {
+            HotkeyStatusText.Text = "三个全局快捷键之间不能相同";
             HotkeyStatusText.Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36));
             return;
         }
@@ -212,12 +356,14 @@ public partial class SettingsWindow : Window
     {
         string lpKey = LaunchpadHotkeyBox.Text.Trim();
         string dockKey = DockHotkeyBox.Text.Trim();
+        string restoreKey = RestoreTaskbarHotkeyBox.Text.Trim();
 
-        var (success, message) = _onApplyHotkeys(lpKey, dockKey);
+        var (success, message) = _onApplyHotkeys(lpKey, dockKey, restoreKey);
         if (success)
         {
             _working.LaunchpadHotkey = lpKey;
             _working.DockHotkey = dockKey;
+            _working.RestoreTaskbarHotkey = restoreKey;
             HotkeyStatusText.Text = message;
             HotkeyStatusText.Foreground = new SolidColorBrush(Color.FromRgb(134, 239, 172));
         }
@@ -386,20 +532,28 @@ public partial class SettingsWindow : Window
         _working.EdgeHoverDelayMs = (int)Math.Round(HoverDelaySlider.Value);
         _working.ShowHoverTooltip = ShowTooltipCheck.IsChecked == true;
         _working.SmartAutoHide = SmartAutoHideCheck.IsChecked == true;
+        _working.AlwaysAutoHide = AlwaysAutoHideCheck.IsChecked == true;
+        SmartAutoHideCheck.IsEnabled = !_working.AlwaysAutoHide;
         _working.HideInFullscreen = HideInFullscreenCheck.IsChecked == true;
+        _working.TaskbarReplacementMode = TaskbarReplacementModeCheck.IsChecked == true;
+        _working.RestoreTaskbarOnExit = RestoreTaskbarOnExitCheck.IsChecked == true;
+        _working.ShowUnpinnedRunningApps = ShowUnpinnedRunningAppsCheck.IsChecked == true;
+        _working.ShowWindowThumbnails = ShowWindowThumbnailsCheck.IsChecked == true;
         _working.HideDesktopIcons = HideDesktopIconsCheck.IsChecked == true;
         _working.RestoreDesktopIconsOnExit = RestoreIconsOnExitCheck.IsChecked == true;
         _working.AutoCheckUpdates = AutoCheckUpdatesCheck.IsChecked == true;
         _working.StartupMode = _activeStartupMode;
 
+        UpdateTaskbarSubCheckStates();
         _working.Normalize();
         _onLiveApply(_working.Clone());
     }
 
     private void UpdateLabels()
     {
-        if (DockBarSizeLabel is null || DockIconScaleLabel is null || DockOpacityLabel is null || LaunchpadOpacityLabel is null
-            || EdgeMarginLabel is null || HoverDelayLabel is null)
+        if (DockBarSizeLabel is null || DockBarSizeValueText is null || DockIconScaleValueText is null
+            || DockOpacityValueText is null || LaunchpadOpacityValueText is null
+            || EdgeMarginValueText is null || HoverDelayValueText is null)
         {
             return;
         }
@@ -407,18 +561,15 @@ public partial class SettingsWindow : Window
         double barPx = Math.Round(DockBarSizeSlider.Value);
         double pct = Math.Round(DockIconScaleSlider.Value);
         double iconPx = Math.Clamp(Math.Round(barPx * pct / 100.0), 18, Math.Max(18, barPx - 10));
-        DockBarSizeLabel.Text = $"Dock 栏大小：{barPx} px（{(isVertical ? "栏宽" : "栏高")}）";
-        DockIconScaleLabel.Text = $"Dock 图标大小：{pct}%（{iconPx} px）";
+        DockBarSizeLabel.Text = $"Dock 栏大小（{(isVertical ? "栏宽" : "栏高")}）";
+        DockBarSizeValueText.Text = $"{barPx} px";
+        DockIconScaleValueText.Text = $"{pct}% · {iconPx}px";
         int opacityPct = (int)Math.Round(DockOpacitySlider.Value);
-        DockOpacityLabel.Text = opacityPct == 0
-            ? "Dock 玻璃底色浓度：0%（纯透明玻璃）"
-            : $"Dock 玻璃底色浓度：{opacityPct}%";
+        DockOpacityValueText.Text = opacityPct == 0 ? "0%" : $"{opacityPct}%";
         int lpPct = (int)Math.Round(LaunchpadOpacitySlider.Value);
-        LaunchpadOpacityLabel.Text = lpPct == 0
-            ? "启动台玻璃底色浓度：0%（纯透明玻璃）"
-            : $"启动台玻璃底色浓度：{lpPct}%";
-        EdgeMarginLabel.Text = $"边缘安全间距：{Math.Round(EdgeMarginSlider.Value)} px";
-        HoverDelayLabel.Text = $"贴边停留唤出延迟：{Math.Round(HoverDelaySlider.Value)} ms";
+        LaunchpadOpacityValueText.Text = lpPct == 0 ? "0%" : $"{lpPct}%";
+        EdgeMarginValueText.Text = $"{Math.Round(EdgeMarginSlider.Value)} px";
+        HoverDelayValueText.Text = $"{Math.Round(HoverDelaySlider.Value)} ms";
     }
 
     private void OnHeaderDrag(object sender, MouseButtonEventArgs e)
@@ -511,7 +662,7 @@ public partial class SettingsWindow : Window
         if (!_confirmed)
         {
             _onLiveApply(_originalSettings.Clone());
-            _onApplyHotkeys(_originalSettings.LaunchpadHotkey, _originalSettings.DockHotkey);
+            _onApplyHotkeys(_originalSettings.LaunchpadHotkey, _originalSettings.DockHotkey, _originalSettings.RestoreTaskbarHotkey);
         }
         base.OnClosed(e);
     }

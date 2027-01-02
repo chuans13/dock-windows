@@ -7,22 +7,33 @@ namespace DockWindows.Services;
 
 public sealed class RunningAppTracker : IDisposable
 {
-    private sealed record RunningWindowEntry(nint Hwnd, string ExePath, string ExeName, string Title, bool IsUwpHost);
-
     private readonly DispatcherTimer _timer;
     private readonly Func<IReadOnlyList<DockItem>> _itemsProvider;
     private readonly Func<bool>? _isActiveProvider;
+    private readonly Func<nint, bool>? _isOwnWindowPredicate;
     private readonly uint _ownPid = (uint)Environment.ProcessId;
-    private readonly Dictionary<string, nint> _matchedHwnds = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, List<RunningWindowInfo>> _matchedWindowsByItemId = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, RunningAppGroup> _unpinnedGroupsByKey = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<string> _unpinnedGroupOrder = [];
     private readonly Dictionary<string, (string Raw, string Norm, string Exe)> _itemPathCache = new(StringComparer.OrdinalIgnoreCase);
+    private nint _lastExternalForegroundHwnd;
+    private string _lastUnpinnedSignature = string.Empty;
 
-    public RunningAppTracker(Func<IReadOnlyList<DockItem>> itemsProvider, Func<bool>? isActiveProvider = null)
+    public IReadOnlyList<RunningAppGroup> UnpinnedRunningGroups { get; private set; } = [];
+
+    public event Action<IReadOnlyList<RunningAppGroup>>? UnpinnedGroupsChanged;
+
+    public RunningAppTracker(
+        Func<IReadOnlyList<DockItem>> itemsProvider,
+        Func<bool>? isActiveProvider = null,
+        Func<nint, bool>? isOwnWindowPredicate = null)
     {
         _itemsProvider = itemsProvider;
         _isActiveProvider = isActiveProvider;
+        _isOwnWindowPredicate = isOwnWindowPredicate;
         _timer = new DispatcherTimer
         {
-            Interval = TimeSpan.FromMilliseconds(1500)
+            Interval = TimeSpan.FromMilliseconds(600)
         };
         _timer.Tick += (_, _) =>
         {
@@ -43,15 +54,140 @@ public sealed class RunningAppTracker : IDisposable
     public void Stop() => _timer.Stop();
 
     public nint GetRunningWindow(string itemId)
-        => _matchedHwnds.TryGetValue(itemId, out nint hWnd)
-           && NativeMethods.IsWindow(hWnd)
-           && NativeMethods.IsWindowVisible(hWnd)
-           && !NativeMethods.IsWindowCloaked(hWnd)
-            ? hWnd
-            : 0;
+    {
+        if (!_matchedWindowsByItemId.TryGetValue(itemId, out var list))
+        {
+            return 0;
+        }
+        foreach (var w in list)
+        {
+            if (NativeMethods.IsWindow(w.Hwnd)
+                && NativeMethods.IsWindowVisible(w.Hwnd)
+                && !NativeMethods.IsWindowCloaked(w.Hwnd))
+            {
+                return w.Hwnd;
+            }
+        }
+        return 0;
+    }
+
+    public IReadOnlyList<RunningWindowInfo> GetRunningWindows(DockItem item)
+    {
+        if (item.IsTransientRunning && !string.IsNullOrEmpty(item.RuntimeGroupKey))
+        {
+            return _unpinnedGroupsByKey.TryGetValue(item.RuntimeGroupKey, out var group)
+                ? group.Windows
+                : [];
+        }
+
+        if (_matchedWindowsByItemId.TryGetValue(item.Id, out var list))
+        {
+            return list;
+        }
+        return [];
+    }
+
+    public void CloseWindow(nint hWnd)
+    {
+        if (NativeMethods.RequestCloseWindow(hWnd))
+        {
+            ScheduleDelayedRefresh();
+        }
+    }
+
+    public void CloseAllWindows(DockItem item)
+    {
+        var windows = GetRunningWindows(item).ToList();
+        bool any = false;
+        foreach (var w in windows)
+        {
+            any |= NativeMethods.RequestCloseWindow(w.Hwnd);
+        }
+        if (any)
+        {
+            ScheduleDelayedRefresh();
+        }
+    }
+
+    private void ScheduleDelayedRefresh()
+    {
+        var oneShot = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+        oneShot.Tick += (_, _) =>
+        {
+            oneShot.Stop();
+            Refresh();
+        };
+        oneShot.Start();
+    }
 
     internal static bool IsEligibleTopmostNormalWindowStyle(nint exStyle)
         => (exStyle & (NativeMethods.WS_EX_TOOLWINDOW | NativeMethods.WS_EX_NOACTIVATE)) == 0;
+
+    internal static bool IsTaskbarEligibleWindow(
+        bool isVisible,
+        bool isCloaked,
+        nint parentHwnd,
+        nint ownerHwnd,
+        nint exStyle,
+        string? className,
+        string? title)
+    {
+        if (!isVisible || isCloaked || parentHwnd != 0)
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return false;
+        }
+
+        if (className is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd"
+            or "Windows.UI.Core.CoreWindow" or "ApplicationFrameInputSinkWindow"
+            or "NotifyIconOverflowWindow" or "TopLevelWindowForOverflowXamlIsland"
+            or "TaskListThumbnailWnd" or "XamlExplorerHostIslandWindow"
+            or "MultitaskingViewFrame")
+        {
+            return false;
+        }
+
+        bool isAppWindow = (exStyle & NativeMethods.WS_EX_APPWINDOW) != 0;
+        if ((exStyle & NativeMethods.WS_EX_TOOLWINDOW) != 0)
+        {
+            return false;
+        }
+        if ((exStyle & NativeMethods.WS_EX_NOACTIVATE) != 0 && !isAppWindow)
+        {
+            return false;
+        }
+        if (ownerHwnd != 0 && !isAppWindow)
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    internal static string ComputeWindowGroupKey(string exePath, string exeName, string title, bool isUwpHost)
+    {
+        if (string.Equals(exeName, "explorer.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return "explorer";
+        }
+        if (isUwpHost)
+        {
+            bool hasResolvedChildExe = !string.IsNullOrWhiteSpace(exeName)
+                                       && !string.Equals(exeName, "ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase);
+            if (hasResolvedChildExe && !string.IsNullOrWhiteSpace(exePath))
+            {
+                return $"uwp:{exePath.ToLowerInvariant()}";
+            }
+            return $"uwp-title:{(title ?? string.Empty).Trim().ToLowerInvariant()}";
+        }
+        return !string.IsNullOrWhiteSpace(exePath)
+            ? $"exe:{exePath.ToLowerInvariant()}"
+            : $"title:{(title ?? string.Empty).Trim().ToLowerInvariant()}";
+    }
 
     public bool DoesWindowMatchItem(DockItem item, nint hWnd)
         => DoesWindowMatchItem(item, hWnd, out _);
@@ -68,7 +204,17 @@ public sealed class RunningAppTracker : IDisposable
         {
             return false;
         }
-        if (TryDescribeWindow(hWnd, null, out var entry, allowEmptyTitle: item.Kind == EntryKind.App)
+        if (item.IsTransientRunning && !string.IsNullOrEmpty(item.RuntimeGroupKey))
+        {
+            if (TryDescribeWindow(hWnd, null, 0, out var transientEntry, allowEmptyTitle: false)
+                && string.Equals(transientEntry.GroupKey, item.RuntimeGroupKey, StringComparison.OrdinalIgnoreCase))
+            {
+                matchedWindow = transientEntry.Hwnd;
+                return true;
+            }
+            return false;
+        }
+        if (TryDescribeWindow(hWnd, null, 0, out var entry, allowEmptyTitle: item.Kind == EntryKind.App)
             && MatchesWindow(item, entry))
         {
             matchedWindow = entry.Hwnd;
@@ -91,7 +237,7 @@ public sealed class RunningAppTracker : IDisposable
             {
                 return true;
             }
-            if (!TryDescribeWindow(hWnd, null, out _))
+            if (!TryDescribeWindow(hWnd, null, 0, out _))
             {
                 return true;
             }
@@ -117,16 +263,37 @@ public sealed class RunningAppTracker : IDisposable
             return cached;
         }
 
-        var windows = EnumerateActiveWindows();
+        if (item.IsTransientRunning && !string.IsNullOrEmpty(item.RuntimeGroupKey))
+        {
+            var existing = GetRunningWindows(item);
+            if (existing.Count > 0 && NativeMethods.IsWindow(existing[0].Hwnd))
+            {
+                return existing[0].Hwnd;
+            }
+        }
+
+        var windows = EnumerateActiveWindows(ResolveEffectiveForegroundWindow());
+        if (item.IsTransientRunning && !string.IsNullOrEmpty(item.RuntimeGroupKey))
+        {
+            var matchTransient = windows.FirstOrDefault(w =>
+                string.Equals(w.GroupKey, item.RuntimeGroupKey, StringComparison.OrdinalIgnoreCase));
+            return matchTransient?.Hwnd ?? 0;
+        }
+
         nint match = FindMatch(item, windows);
         item.IsRunning = match != 0;
         if (match != 0)
         {
-            _matchedHwnds[item.Id] = match;
+            var matchedList = windows.Where(w => MatchesWindow(item, w)).ToList();
+            _matchedWindowsByItemId[item.Id] = matchedList;
+            item.RunningWindowCount = matchedList.Count;
+            item.IsForeground = matchedList.Any(w => w.IsForeground);
         }
         else
         {
-            _matchedHwnds.Remove(item.Id);
+            _matchedWindowsByItemId.Remove(item.Id);
+            item.RunningWindowCount = 0;
+            item.IsForeground = false;
         }
         return match;
     }
@@ -134,36 +301,181 @@ public sealed class RunningAppTracker : IDisposable
     public void Refresh()
     {
         var items = _itemsProvider();
-        if (items.Count == 0)
-        {
-            return;
-        }
+        nint effectiveFg = ResolveEffectiveForegroundWindow();
+        var windows = EnumerateActiveWindows(effectiveFg);
 
-        var windows = EnumerateActiveWindows();
-        var byExePath = new Dictionary<string, nint>(StringComparer.OrdinalIgnoreCase);
-        var byExeName = new Dictionary<string, nint>(StringComparer.OrdinalIgnoreCase);
-        foreach (var w in windows)
-        {
-            byExePath.TryAdd(w.ExePath, w.Hwnd);
-            if (!string.IsNullOrWhiteSpace(w.ExeName) && !IsGenericWrapperExe(w.ExeName))
-            {
-                byExeName.TryAdd(w.ExeName, w.Hwnd);
-            }
-        }
-
-        _matchedHwnds.Clear();
+        var matchedHwndsForPinned = new HashSet<nint>();
+        _matchedWindowsByItemId.Clear();
 
         foreach (var item in items)
         {
-            nint match = item.Kind == EntryKind.App && !string.IsNullOrWhiteSpace(item.TargetPath)
-                ? FindAppMatchFast(item, byExePath, byExeName)
-                : FindMatch(item, windows);
-            item.IsRunning = match != 0;
-            if (match != 0)
+            List<RunningWindowInfo>? matched = null;
+            if (item.Kind == EntryKind.App && !string.IsNullOrWhiteSpace(item.TargetPath))
             {
-                _matchedHwnds[item.Id] = match;
+                var (norm, exe) = GetCachedTargetPath(item);
+                bool canMatchByName = !string.IsNullOrWhiteSpace(exe) && !IsGenericWrapperExe(exe);
+                foreach (var w in windows)
+                {
+                    if (string.Equals(w.ExePath, norm, StringComparison.OrdinalIgnoreCase)
+                        || (canMatchByName && string.Equals(w.ExeName, exe, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        matched ??= [];
+                        matched.Add(w);
+                    }
+                }
+            }
+            else
+            {
+                foreach (var w in windows)
+                {
+                    if (MatchesWindow(item, w))
+                    {
+                        matched ??= [];
+                        matched.Add(w);
+                    }
+                }
+            }
+
+            if (matched is { Count: > 0 })
+            {
+                _matchedWindowsByItemId[item.Id] = matched;
+                item.IsRunning = true;
+                item.RunningWindowCount = matched.Count;
+                item.IsForeground = matched.Any(w => w.IsForeground);
+                if (item.IsPinnedToDock)
+                {
+                    foreach (var mw in matched)
+                    {
+                        matchedHwndsForPinned.Add(mw.Hwnd);
+                    }
+                }
+            }
+            else
+            {
+                item.IsRunning = false;
+                item.RunningWindowCount = 0;
+                item.IsForeground = false;
             }
         }
+
+        // Group unpinned taskbar-eligible windows while preserving existing group order
+        var grouped = new Dictionary<string, List<RunningWindowInfo>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var w in windows)
+        {
+            if (matchedHwndsForPinned.Contains(w.Hwnd))
+            {
+                continue;
+            }
+            nint exStyle = NativeMethods.GetWindowLongPtr(w.Hwnd, NativeMethods.GWL_EXSTYLE);
+            nint owner = NativeMethods.GetWindow(w.Hwnd, NativeMethods.GW_OWNER);
+            string cls = NativeMethods.GetWindowClassName(w.Hwnd);
+            if (!IsTaskbarEligibleWindow(true, false, 0, owner, exStyle, cls, w.Title))
+            {
+                continue;
+            }
+            if (!grouped.TryGetValue(w.GroupKey, out var list))
+            {
+                list = [];
+                grouped[w.GroupKey] = list;
+            }
+            list.Add(w);
+        }
+
+        // Keep existing order, remove closed groups, append new groups
+        _unpinnedGroupOrder.RemoveAll(k => !grouped.ContainsKey(k));
+        foreach (string key in grouped.Keys)
+        {
+            if (!_unpinnedGroupOrder.Contains(key, StringComparer.OrdinalIgnoreCase))
+            {
+                _unpinnedGroupOrder.Add(key);
+            }
+        }
+
+        _unpinnedGroupsByKey.Clear();
+        var nextGroups = new List<RunningAppGroup>(_unpinnedGroupOrder.Count);
+        var sigBuilder = new System.Text.StringBuilder();
+        foreach (string key in _unpinnedGroupOrder)
+        {
+            var winList = grouped[key];
+            var first = winList[0];
+            bool isFg = winList.Any(w => w.IsForeground);
+            string displayName = DeriveGroupDisplayName(first, winList.Count);
+            var group = new RunningAppGroup(key, displayName, first.ExePath, first.IsUwpHost, isFg, winList);
+            _unpinnedGroupsByKey[key] = group;
+            nextGroups.Add(group);
+
+            sigBuilder.Append(key).Append('|').Append(isFg ? '1' : '0').Append('|').Append(winList.Count).Append('|');
+            foreach (var w in winList)
+            {
+                sigBuilder.Append(w.Hwnd).Append(':').Append(w.Title).Append(':').Append(w.IsForeground ? '1' : '0').Append(';');
+            }
+            sigBuilder.Append('\n');
+        }
+
+        string sig = sigBuilder.ToString();
+        UnpinnedRunningGroups = nextGroups;
+        if (!string.Equals(sig, _lastUnpinnedSignature, StringComparison.Ordinal))
+        {
+            _lastUnpinnedSignature = sig;
+            UnpinnedGroupsChanged?.Invoke(nextGroups);
+        }
+    }
+
+    private nint ResolveEffectiveForegroundWindow()
+    {
+        nint fg = NativeMethods.GetForegroundWindow();
+        if (fg != 0)
+        {
+            nint root = NativeMethods.GetRootOwnerOrSelf(fg);
+            if (_isOwnWindowPredicate?.Invoke(root) == true)
+            {
+                if (_lastExternalForegroundHwnd != 0 && NativeMethods.IsWindow(_lastExternalForegroundHwnd))
+                {
+                    return _lastExternalForegroundHwnd;
+                }
+                return FindTopmostNormalWindow();
+            }
+
+            NativeMethods.GetWindowThreadProcessId(root, out uint pid);
+            if (pid != 0 && pid != _ownPid)
+            {
+                string cls = NativeMethods.GetWindowClassName(root);
+                if (!AppLauncherService.IsNeutralForegroundClass(cls)
+                    && cls is not ("Progman" or "WorkerW"))
+                {
+                    _lastExternalForegroundHwnd = root;
+                    return root;
+                }
+                if (_lastExternalForegroundHwnd != 0 && NativeMethods.IsWindow(_lastExternalForegroundHwnd))
+                {
+                    return _lastExternalForegroundHwnd;
+                }
+            }
+        }
+        return _lastExternalForegroundHwnd != 0 && NativeMethods.IsWindow(_lastExternalForegroundHwnd)
+            ? _lastExternalForegroundHwnd
+            : 0;
+    }
+
+    private static string DeriveGroupDisplayName(RunningWindowInfo first, int count)
+    {
+        if (string.Equals(first.ExeName, "explorer.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return "文件资源管理器";
+        }
+        if (first.IsUwpHost && !string.IsNullOrWhiteSpace(first.Title))
+        {
+            return first.Title;
+        }
+        if (!string.IsNullOrWhiteSpace(first.ExePath))
+        {
+            string baseName = Path.GetFileNameWithoutExtension(first.ExePath);
+            if (!string.IsNullOrWhiteSpace(baseName))
+            {
+                return count > 1 ? $"{baseName} ({count})" : (string.IsNullOrWhiteSpace(first.Title) ? baseName : baseName);
+            }
+        }
+        return string.IsNullOrWhiteSpace(first.Title) ? first.ExeName : first.Title;
     }
 
     private (string Norm, string Exe) GetCachedTargetPath(DockItem item)
@@ -179,24 +491,10 @@ public sealed class RunningAppTracker : IDisposable
         return (norm, exe);
     }
 
-    private nint FindAppMatchFast(DockItem item, Dictionary<string, nint> byExePath, Dictionary<string, nint> byExeName)
-    {
-        var (norm, exe) = GetCachedTargetPath(item);
-        if (!string.IsNullOrEmpty(norm) && byExePath.TryGetValue(norm, out nint exact))
-        {
-            return exact;
-        }
-        if (!string.IsNullOrWhiteSpace(exe) && !IsGenericWrapperExe(exe) && byExeName.TryGetValue(exe, out nint byName))
-        {
-            return byName;
-        }
-        return 0;
-    }
-
     private static bool IsGenericWrapperExe(string exeName)
         => exeName.ToLowerInvariant() is "explorer.exe" or "rundll32.exe" or "cmd.exe" or "powershell.exe" or "pwsh.exe" or "javaw.exe" or "java.exe" or "python.exe" or "pythonw.exe";
 
-    private static nint FindMatch(DockItem item, List<RunningWindowEntry> windows)
+    private static nint FindMatch(DockItem item, List<RunningWindowInfo> windows)
     {
         foreach (var w in windows)
         {
@@ -208,7 +506,7 @@ public sealed class RunningAppTracker : IDisposable
         return 0;
     }
 
-    private static bool MatchesWindow(DockItem item, RunningWindowEntry w)
+    private static bool MatchesWindow(DockItem item, RunningWindowInfo w)
     {
         switch (item.Kind)
         {
@@ -220,7 +518,6 @@ public sealed class RunningAppTracker : IDisposable
                 {
                     return true;
                 }
-                // Fallback match by exe file name for launcher wrappers (excluding generic hosts)
                 if (!string.IsNullOrWhiteSpace(targetExe)
                     && !IsGenericWrapperExe(targetExe)
                     && string.Equals(w.ExeName, targetExe, StringComparison.OrdinalIgnoreCase))
@@ -257,17 +554,17 @@ public sealed class RunningAppTracker : IDisposable
         }
     }
 
-    private static bool IsExplorerWindow(RunningWindowEntry w)
+    private static bool IsExplorerWindow(RunningWindowInfo w)
         => string.Equals(Path.GetFileName(w.ExePath), "explorer.exe", StringComparison.OrdinalIgnoreCase);
 
-    private List<RunningWindowEntry> EnumerateActiveWindows()
+    private List<RunningWindowInfo> EnumerateActiveWindows(nint effectiveForegroundHwnd)
     {
-        var list = new List<RunningWindowEntry>();
+        var list = new List<RunningWindowInfo>();
         var pidPathCache = new Dictionary<uint, string>();
 
         NativeMethods.EnumWindows((hWnd, _) =>
         {
-            if (TryDescribeWindow(hWnd, pidPathCache, out var entry))
+            if (TryDescribeWindow(hWnd, pidPathCache, effectiveForegroundHwnd, out var entry))
             {
                 list.Add(entry);
             }
@@ -280,7 +577,8 @@ public sealed class RunningAppTracker : IDisposable
     private bool TryDescribeWindow(
         nint hWnd,
         Dictionary<uint, string>? pidPathCache,
-        out RunningWindowEntry entry,
+        nint effectiveForegroundHwnd,
+        out RunningWindowInfo entry,
         bool allowEmptyTitle = false)
     {
         entry = null!;
@@ -336,7 +634,6 @@ public sealed class RunningAppTracker : IDisposable
             "ApplicationFrameHost.exe",
             StringComparison.OrdinalIgnoreCase);
 
-        // For UWP host windows, inspect child CoreWindow process if available
         if (isUwpHost)
         {
             nint coreWindow = 0;
@@ -364,7 +661,12 @@ public sealed class RunningAppTracker : IDisposable
             }
         }
 
-        entry = new RunningWindowEntry(hWnd, exePath, Path.GetFileName(exePath), title, isUwpHost);
+        string exeName = Path.GetFileName(exePath);
+        string groupKey = ComputeWindowGroupKey(exePath, exeName, title, isUwpHost);
+        bool isMinimized = NativeMethods.IsIconic(hWnd);
+        bool isForeground = effectiveForegroundHwnd != 0 && hWnd == effectiveForegroundHwnd;
+
+        entry = new RunningWindowInfo(hWnd, pid, exePath, exeName, title, isUwpHost, isMinimized, isForeground, groupKey);
         return true;
     }
 

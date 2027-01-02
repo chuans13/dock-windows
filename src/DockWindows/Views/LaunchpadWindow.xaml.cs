@@ -83,7 +83,15 @@ public partial class LaunchpadWindow : Window, INotifyPropertyChanged
             RefreshFilteredItems();
         };
 
-        InitializeComponent();
+        _suppressSliderEvents = true;
+        try
+        {
+            InitializeComponent();
+        }
+        finally
+        {
+            _suppressSliderEvents = false;
+        }
         DataContext = this;
         AppsGridControl.ItemsSource = TileRows;
 
@@ -109,6 +117,7 @@ public partial class LaunchpadWindow : Window, INotifyPropertyChanged
         }
         RefreshView();
         Show();
+        UpdateGlassOpacity(_settings.LaunchpadOpacity);
         Activate();
         SearchBox.Focus();
         VisibilityStateChanged?.Invoke(true);

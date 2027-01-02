@@ -1,0 +1,34 @@
+<Window x:Class="DockWindows.Views.WindowPreviewPopupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="False"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        Topmost="True"
+        ShowActivated="False"
+        SizeToContent="WidthAndHeight"
+        ResizeMode="NoResize"
+        MouseEnter="OnPopupMouseEnter"
+        MouseLeave="OnPopupMouseLeave">
+    <Border x:Name="RootBorder"
+            Background="Transparent"
+            BorderThickness="1"
+            CornerRadius="12"
+            Padding="10,8"
+            MaxWidth="1120">
+        <Border.BorderBrush>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#72FFFFFF" Offset="0" />
+                <GradientStop Color="#2CFFFFFF" Offset="0.5" />
+                <GradientStop Color="#44FFFFFF" Offset="1" />
+            </LinearGradientBrush>
+        </Border.BorderBrush>
+        <ScrollViewer x:Name="CardsScrollViewer"
+                      HorizontalScrollBarVisibility="Hidden"
+                      VerticalScrollBarVisibility="Disabled"
+                      PreviewMouseWheel="OnScrollWheel">
+            <StackPanel x:Name="CardsPanel" Orientation="Horizontal" />
+        </ScrollViewer>
+    </Border>
+</Window>

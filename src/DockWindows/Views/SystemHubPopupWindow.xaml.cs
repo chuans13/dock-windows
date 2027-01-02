@@ -27,10 +27,16 @@ public partial class SystemHubPopupWindow : Window
     }
 
     private AppSettings _settings;
+    private Rect _lastAnchorRectDip;
+    private DockEdge _lastEdge = DockEdge.Bottom;
+    private Rect _lastWorkAreaDip;
 
     public event Action<DockItem, bool, bool>? LaunchItemRequested;
     public event Action? DesktopIconsToggleRequested;
     public event Action? TaskbarAutoHideToggleRequested;
+    public event Action? TaskbarReplacementToggleRequested;
+    public event Action? RestoreTaskbarRequested;
+    public event Action? ExitRequested;
     public event Action? RefreshStatesRequested;
     public event Action<bool>? PopupOpenChanged;
 
@@ -40,6 +46,13 @@ public partial class SystemHubPopupWindow : Window
         InitializeComponent();
         DwmGlassHelper.ApplyWin11Glass(this, settings.BackdropStyle, Math.Max(0.10, settings.DockOpacity));
         ApplySettings(settings);
+        SizeChanged += (_, _) =>
+        {
+            if (IsVisible && !_lastAnchorRectDip.IsEmpty && !_lastWorkAreaDip.IsEmpty)
+            {
+                PositionPopup();
+            }
+        };
     }
 
     public nint Handle => new WindowInteropHelper(this).Handle;
@@ -49,7 +62,7 @@ public partial class SystemHubPopupWindow : Window
         ItemsGrid.ItemsSource = items.ToList();
     }
 
-    public void UpdateToggleStates(bool desktopIconsHidden, bool taskbarAutoHideEnabled)
+    public void UpdateToggleStates(bool desktopIconsHidden, bool taskbarAutoHideEnabled, bool taskbarReplacementEnabled = false)
     {
         DesktopEyeOpenIcon.Visibility = desktopIconsHidden ? Visibility.Collapsed : Visibility.Visible;
         DesktopEyeOffIcon.Visibility = desktopIconsHidden ? Visibility.Visible : Visibility.Collapsed;
@@ -62,6 +75,12 @@ public partial class SystemHubPopupWindow : Window
         TaskbarIconBar.Background = taskbarAutoHideEnabled ? TaskbarOnBar : TaskbarOffBar;
         TaskbarIconBar.Opacity = taskbarAutoHideEnabled ? 0.55 : 1.0;
         ApplyTileVisual(TaskbarAutoHideToggleButton, "TaskbarAutoHideTile", taskbarAutoHideEnabled);
+
+        TaskbarReplacementStateText.Text = taskbarReplacementEnabled ? "已开启" : "已关闭";
+        TaskbarReplacementStateText.Foreground = taskbarReplacementEnabled ? ActiveStateText : InactiveStateText;
+        TaskbarReplaceBar.Background = taskbarReplacementEnabled ? TaskbarOnBar : TaskbarOffBar;
+        ApplyTileVisual(TaskbarReplacementToggleButton, "TaskbarReplacementTile", taskbarReplacementEnabled);
+        RestoreTaskbarButton.Opacity = taskbarReplacementEnabled ? 1.0 : 0.65;
     }
 
     private static void ApplyTileVisual(Button button, string borderName, bool active)
@@ -89,46 +108,58 @@ public partial class SystemHubPopupWindow : Window
             return;
         }
 
+        _lastAnchorRectDip = anchorRectDip;
+        _lastEdge = edge;
+        _lastWorkAreaDip = workAreaDip;
+
         ApplyTemplate();
         DesktopIconsToggleButton.ApplyTemplate();
         TaskbarAutoHideToggleButton.ApplyTemplate();
+        TaskbarReplacementToggleButton.ApplyTemplate();
         RefreshStatesRequested?.Invoke();
 
         UpdateLayout();
+        PositionPopup();
+
+        Show();
+        ApplySettings(_settings);
+        UpdateLayout();
+        PositionPopup();
+        Activate();
+        PopupOpenChanged?.Invoke(true);
+    }
+
+    private void PositionPopup()
+    {
         double w = Width;
-        double h = Math.Max(220, ActualHeight > 0 ? ActualHeight : 305);
+        double h = Math.Max(220, ActualHeight > 0 ? ActualHeight : (DesiredSize.Height > 0 ? DesiredSize.Height : 450));
         const double gap = 10;
 
         double left;
         double top;
-        switch (edge)
+        switch (_lastEdge)
         {
             case DockEdge.Top:
-                left = anchorRectDip.Left + (anchorRectDip.Width - w) / 2.0;
-                top = anchorRectDip.Bottom + gap;
+                left = _lastAnchorRectDip.Left + (_lastAnchorRectDip.Width - w) / 2.0;
+                top = _lastAnchorRectDip.Bottom + gap;
                 break;
             case DockEdge.Left:
-                left = anchorRectDip.Right + gap;
-                top = anchorRectDip.Top + (anchorRectDip.Height - h) / 2.0;
+                left = _lastAnchorRectDip.Right + gap;
+                top = _lastAnchorRectDip.Top + (_lastAnchorRectDip.Height - h) / 2.0;
                 break;
             case DockEdge.Right:
-                left = anchorRectDip.Left - w - gap;
-                top = anchorRectDip.Top + (anchorRectDip.Height - h) / 2.0;
+                left = _lastAnchorRectDip.Left - w - gap;
+                top = _lastAnchorRectDip.Top + (_lastAnchorRectDip.Height - h) / 2.0;
                 break;
             case DockEdge.Bottom:
             default:
-                left = anchorRectDip.Left + (anchorRectDip.Width - w) / 2.0;
-                top = anchorRectDip.Top - h - gap;
+                left = _lastAnchorRectDip.Left + (_lastAnchorRectDip.Width - w) / 2.0;
+                top = _lastAnchorRectDip.Top - h - gap;
                 break;
         }
 
-        Left = Math.Clamp(left, workAreaDip.Left + 6, Math.Max(workAreaDip.Left + 6, workAreaDip.Right - w - 6));
-        Top = Math.Clamp(top, workAreaDip.Top + 6, Math.Max(workAreaDip.Top + 6, workAreaDip.Bottom - h - 6));
-
-        Show();
-        ApplySettings(_settings);
-        Activate();
-        PopupOpenChanged?.Invoke(true);
+        Left = Math.Clamp(left, _lastWorkAreaDip.Left + 6, Math.Max(_lastWorkAreaDip.Left + 6, _lastWorkAreaDip.Right - w - 6));
+        Top = Math.Clamp(top, _lastWorkAreaDip.Top + 6, Math.Max(_lastWorkAreaDip.Top + 6, _lastWorkAreaDip.Bottom - h - 6));
     }
 
     private void OnItemClick(object sender, RoutedEventArgs e)
@@ -149,6 +180,23 @@ public partial class SystemHubPopupWindow : Window
     private void OnTaskbarAutoHideToggleClick(object sender, RoutedEventArgs e)
     {
         TaskbarAutoHideToggleRequested?.Invoke();
+    }
+
+    private void OnTaskbarReplacementToggleClick(object sender, RoutedEventArgs e)
+    {
+        TaskbarReplacementToggleRequested?.Invoke();
+    }
+
+    private void OnRestoreTaskbarClick(object sender, RoutedEventArgs e)
+    {
+        ClosePopup();
+        RestoreTaskbarRequested?.Invoke();
+    }
+
+    private void OnExitClick(object sender, RoutedEventArgs e)
+    {
+        ClosePopup();
+        ExitRequested?.Invoke();
     }
 
     private void OnDeactivated(object sender, EventArgs e)

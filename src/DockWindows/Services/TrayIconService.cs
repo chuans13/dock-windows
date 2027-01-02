@@ -10,6 +10,7 @@ public sealed class TrayIconService : IDisposable
     private readonly Forms.NotifyIcon _notifyIcon;
     private readonly Icon _icon;
     private readonly Forms.ToolStripMenuItem _desktopIconsItem;
+    private readonly Forms.ToolStripMenuItem _taskbarReplacementItem;
 
     public event Action? BalloonClicked;
 
@@ -17,6 +18,7 @@ public sealed class TrayIconService : IDisposable
         Action onToggleLaunchpad,
         Action onToggleDock,
         Action onToggleDesktopIcons,
+        Action onToggleTaskbarReplacement,
         Action onCheckUpdates,
         Action onOpenSettings,
         Action onExit)
@@ -28,6 +30,8 @@ public sealed class TrayIconService : IDisposable
         menu.Items.Add("显示 / 隐藏 Dock", null, (_, _) => onToggleDock());
         _desktopIconsItem = new Forms.ToolStripMenuItem("隐藏桌面图标", null, (_, _) => onToggleDesktopIcons());
         menu.Items.Add(_desktopIconsItem);
+        _taskbarReplacementItem = new Forms.ToolStripMenuItem("替代任务栏模式", null, (_, _) => onToggleTaskbarReplacement());
+        menu.Items.Add(_taskbarReplacementItem);
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("检查更新", null, (_, _) => onCheckUpdates());
         menu.Items.Add("设置", null, (_, _) => onOpenSettings());
@@ -49,6 +53,11 @@ public sealed class TrayIconService : IDisposable
     {
         _desktopIconsItem.Checked = hidden;
         _desktopIconsItem.Text = hidden ? "显示桌面图标" : "隐藏桌面图标";
+    }
+
+    public void UpdateTaskbarReplacementMenuState(bool enabled)
+    {
+        _taskbarReplacementItem.Checked = enabled;
     }
 
     public void ShowBalloon(string title, string text)

@@ -16,11 +16,93 @@
         Drop="OnDockDrop"
         MouseLeftButtonUp="OnDockMouseLeftButtonUp"
         MouseLeave="OnDockMouseLeave">
+    <Window.Resources>
+        <DataTemplate x:Key="DockAppItemTemplate">
+            <Grid Tag="{Binding}"
+                  Margin="{Binding DataContext.PinnedItemMargin, RelativeSource={RelativeSource AncestorType=Window}}"
+                  Background="Transparent"
+                  Cursor="Hand"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  PreviewMouseDown="OnItemPreviewMouseDown"
+                  PreviewMouseLeftButtonDown="OnItemMouseDown"
+                  PreviewMouseMove="OnItemMouseMove"
+                  PreviewMouseLeftButtonUp="OnItemMouseUp"
+                  MouseEnter="OnItemMouseEnter"
+                  MouseLeave="OnItemMouseLeave"
+                  MouseRightButtonUp="OnItemRightClick">
+                <Grid.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="ItemScale" ScaleX="1" ScaleY="1" />
+                        <TranslateTransform x:Name="ItemShift" X="0" Y="0" />
+                    </TransformGroup>
+                </Grid.RenderTransform>
+                <Grid.RenderTransformOrigin>
+                    <Point X="0.5" Y="0.5" />
+                </Grid.RenderTransformOrigin>
+
+                <Grid VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0">
+                    <!-- Subtle foreground app backdrop (zero layout impact) -->
+                    <Border Margin="-5,-4,-5,-4"
+                            CornerRadius="9"
+                            Background="#28FFFFFF"
+                            BorderBrush="#38FFFFFF"
+                            BorderThickness="0.8"
+                            IsHitTestVisible="False">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Opacity" Value="0" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsForeground}" Value="True">
+                                        <Setter Property="Opacity" Value="1" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                    </Border>
+
+                    <Image Source="{Binding Icon}"
+                           Width="{Binding DataContext.IconSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                           Height="{Binding DataContext.IconSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                           Stretch="Uniform"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           SnapsToDevicePixels="True" />
+
+                    <!-- Running dot / foreground pill indicator -->
+                    <Border Height="3.5"
+                            CornerRadius="1.75"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Bottom"
+                            Margin="0,0,0,-6"
+                            IsHitTestVisible="False">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Width" Value="5" />
+                                <Setter Property="Background" Value="#FF93C5FD" />
+                                <Setter Property="Opacity" Value="0" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsRunning}" Value="True">
+                                        <Setter Property="Opacity" Value="1" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsForeground}" Value="True">
+                                        <Setter Property="Width" Value="16" />
+                                        <Setter Property="Background" Value="#FF60A5FA" />
+                                        <Setter Property="Opacity" Value="1" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                    </Border>
+                </Grid>
+            </Grid>
+        </DataTemplate>
+    </Window.Resources>
     <Border x:Name="DockRootBorder"
             Background="Transparent"
             BorderThickness="1"
             CornerRadius="10"
-            Padding="12,0">
+            Padding="12,0"
+            MouseRightButtonUp="OnDockBackgroundRightClick">
         <Border.BorderBrush>
             <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                 <GradientStop Color="#78FFFFFF" Offset="0" />
@@ -80,8 +162,67 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <!-- Left action cluster: Launchpad + System Hub + Desktop Icons Toggle -->
+                <!-- Left action cluster: Start Menu (replace mode) + Launchpad + System Hub -->
                 <StackPanel x:Name="LeftButtonsPanel" Grid.Column="0" Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <!-- Windows Start Menu button (visible in Taskbar Replacement Mode) -->
+                    <Button x:Name="StartMenuButton"
+                            Visibility="Collapsed"
+                            Click="OnStartMenuClick"
+                            PreviewMouseLeftButtonDown="OnStartMenuPreviewMouseLeftButtonDown"
+                            PreviewMouseLeftButtonUp="OnStartMenuPreviewMouseLeftButtonUp"
+                            MouseEnter="OnStartMenuButtonMouseEnter"
+                            MouseLeave="OnItemMouseLeave"
+                            Cursor="Hand"
+                            Margin="{Binding ActionButtonMargin}"
+                            Background="Transparent"
+                            BorderThickness="0">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="bg"
+                                        Width="{Binding ActionButtonSize}"
+                                        Height="{Binding ActionButtonSize}"
+                                        CornerRadius="10"
+                                        Background="Transparent">
+                                    <Viewbox Width="{Binding IconSize}"
+                                             Height="{Binding IconSize}"
+                                             HorizontalAlignment="Center"
+                                             VerticalAlignment="Center"
+                                             Stretch="Uniform">
+                                        <Border Width="48" Height="48" CornerRadius="12" BorderThickness="1">
+                                            <Border.Background>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                    <GradientStop Color="#FF0EA5E9" Offset="0" />
+                                                    <GradientStop Color="#FF2563EB" Offset="1" />
+                                                </LinearGradientBrush>
+                                            </Border.Background>
+                                            <Border.BorderBrush>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                    <GradientStop Color="#80FFFFFF" Offset="0" />
+                                                    <GradientStop Color="#20FFFFFF" Offset="1" />
+                                                </LinearGradientBrush>
+                                            </Border.BorderBrush>
+                                            <UniformGrid Rows="2" Columns="2" Width="22" Height="22"
+                                                         HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <Rectangle Fill="#FFF8FAFC" RadiusX="1.8" RadiusY="1.8" Margin="1.3" />
+                                                <Rectangle Fill="#FFE0F2FE" RadiusX="1.8" RadiusY="1.8" Margin="1.3" />
+                                                <Rectangle Fill="#FFBAE6FD" RadiusX="1.8" RadiusY="1.8" Margin="1.3" />
+                                                <Rectangle Fill="#FFF8FAFC" RadiusX="1.8" RadiusY="1.8" Margin="1.3" />
+                                            </UniformGrid>
+                                        </Border>
+                                    </Viewbox>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="bg" Property="Background" Value="#2CFFFFFF" />
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="bg" Property="Opacity" Value="0.72" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+
                     <!-- Launchpad colorful rounded-square icon -->
                     <Button x:Name="LaunchpadButton"
                             Click="OnLaunchpadClick"
@@ -238,7 +379,7 @@
                 <!-- Divider 1 -->
                 <Border x:Name="Divider1" Grid.Column="1" Grid.Row="0" Width="1" Height="{Binding DividerLength}" Background="#40FFFFFF" Margin="8,0" HorizontalAlignment="Center" VerticalAlignment="Center" />
 
-                <!-- Scrollable Pinned Items -->
+                <!-- Scrollable Pinned + Unpinned Running Items -->
                 <ScrollViewer x:Name="PinnedScrollViewer"
                               Grid.Column="2" Grid.Row="0"
                               HorizontalScrollBarVisibility="Hidden"
@@ -248,74 +389,229 @@
                               VerticalAlignment="Center"
                               HorizontalAlignment="Center"
                               PreviewMouseWheel="OnPinnedScrollWheel">
-                    <ItemsControl x:Name="PinnedItemsControl"
-                                  HorizontalAlignment="Center"
-                                  VerticalAlignment="Center">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <StackPanel x:Name="ItemsStack" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Grid Tag="{Binding}"
-                                      Margin="{Binding DataContext.PinnedItemMargin, RelativeSource={RelativeSource AncestorType=Window}}"
-                                      Background="Transparent"
-                                      Cursor="Hand"
+                    <StackPanel x:Name="DockAppsHost"
+                                Orientation="Horizontal"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center">
+                        <ItemsControl x:Name="PinnedItemsControl"
+                                      ItemTemplate="{StaticResource DockAppItemTemplate}"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel x:Name="ItemsStack" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+
+                        <!-- Divider between pinned and unpinned running apps -->
+                        <Border x:Name="RunningDivider"
+                                Width="1"
+                                Height="{Binding DividerLength}"
+                                Background="#38FFFFFF"
+                                Margin="8,0"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Visibility="Collapsed" />
+
+                        <ItemsControl x:Name="RunningItemsControl"
+                                      ItemTemplate="{StaticResource DockAppItemTemplate}"
                                       HorizontalAlignment="Center"
                                       VerticalAlignment="Center"
-                                      PreviewMouseLeftButtonDown="OnItemMouseDown"
-                                      PreviewMouseMove="OnItemMouseMove"
-                                      PreviewMouseLeftButtonUp="OnItemMouseUp"
-                                      MouseEnter="OnItemMouseEnter"
-                                      MouseLeave="OnItemMouseLeave"
-                                      MouseRightButtonUp="OnItemRightClick">
-                                    <Grid.RenderTransform>
-                                        <TransformGroup>
-                                            <ScaleTransform x:Name="ItemScale" ScaleX="1" ScaleY="1" />
-                                            <TranslateTransform x:Name="ItemShift" X="0" Y="0" />
-                                        </TransformGroup>
-                                    </Grid.RenderTransform>
-                                    <Grid.RenderTransformOrigin>
-                                        <Point X="0.5" Y="0.5" />
-                                    </Grid.RenderTransformOrigin>
-
-                                    <Grid VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0">
-                                        <Image Source="{Binding Icon}"
-                                               Width="{Binding DataContext.IconSize, RelativeSource={RelativeSource AncestorType=Window}}"
-                                               Height="{Binding DataContext.IconSize, RelativeSource={RelativeSource AncestorType=Window}}"
-                                               Stretch="Uniform"
-                                               RenderOptions.BitmapScalingMode="HighQuality"
-                                               SnapsToDevicePixels="True" />
-                                        <!-- Running indicator dot -->
-                                        <Ellipse Width="5" Height="5"
-                                                 HorizontalAlignment="Center"
-                                                 VerticalAlignment="Bottom"
-                                                 Margin="0,0,0,-6"
-                                                 Fill="#FF93C5FD">
-                                            <Ellipse.Style>
-                                                <Style TargetType="Ellipse">
-                                                    <Setter Property="Opacity" Value="0" />
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsRunning}" Value="True">
-                                                            <Setter Property="Opacity" Value="1" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Ellipse.Style>
-                                        </Ellipse>
-                                    </Grid>
-                                </Grid>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                                      Visibility="Collapsed">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel x:Name="RunningStack" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                    </StackPanel>
                 </ScrollViewer>
 
                 <!-- Divider 2 -->
                 <Border x:Name="Divider2" Grid.Column="3" Grid.Row="0" Width="1" Height="{Binding DividerLength}" Background="#40FFFFFF" Margin="8,0" HorizontalAlignment="Center" VerticalAlignment="Center" />
 
-                <!-- Right action cluster: Settings -->
+                <!-- Right action cluster: Tray + Status + Clock + Settings + ShowDesktop -->
                 <StackPanel x:Name="RightButtonsPanel" Grid.Column="4" Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <!-- System Tray Overflow Button (replace mode) -->
+                    <Button x:Name="TrayPopupButton"
+                            Visibility="Collapsed"
+                            Click="OnTrayPopupClick"
+                            PreviewMouseLeftButtonDown="OnTrayPopupPreviewMouseLeftButtonDown"
+                            PreviewMouseLeftButtonUp="OnTrayPopupPreviewMouseLeftButtonUp"
+                            MouseEnter="OnTrayPopupButtonMouseEnter"
+                            MouseLeave="OnItemMouseLeave"
+                            Cursor="Hand"
+                            Margin="{Binding ActionButtonMargin}"
+                            Background="Transparent"
+                            BorderThickness="0">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="bg"
+                                        Width="{Binding ActionButtonSize}"
+                                        Height="{Binding ActionButtonSize}"
+                                        CornerRadius="10"
+                                        Background="Transparent">
+                                    <Path Data="M7,14L12,9L17,14"
+                                          Stroke="#F0FFFFFF"
+                                          StrokeThickness="2.2"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round"
+                                          Width="15" Height="15"
+                                          Stretch="Uniform"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="bg" Property="Background" Value="#2CFFFFFF" />
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="bg" Property="Opacity" Value="0.72" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+
+                    <!-- System Status cluster: Volume / Network / Battery (replace mode) -->
+                    <Button x:Name="SystemStatusButton"
+                            Visibility="Collapsed"
+                            Click="OnSystemStatusClick"
+                            PreviewMouseLeftButtonDown="OnSystemStatusPreviewMouseLeftButtonDown"
+                            PreviewMouseLeftButtonUp="OnSystemStatusPreviewMouseLeftButtonUp"
+                            PreviewMouseWheel="OnSystemStatusMouseWheel"
+                            PreviewMouseDown="OnSystemStatusPreviewMouseDown"
+                            MouseEnter="OnSystemStatusButtonMouseEnter"
+                            MouseLeave="OnItemMouseLeave"
+                            Cursor="Hand"
+                            Margin="2,0"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Center">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="bg"
+                                        CornerRadius="9"
+                                        Background="Transparent"
+                                        Padding="0">
+                                    <ContentPresenter Content="{TemplateBinding Content}"
+                                                      HorizontalAlignment="Center"
+                                                      VerticalAlignment="Center" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="bg" Property="Background" Value="#2CFFFFFF" />
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="bg" Property="Opacity" Value="0.72" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <StackPanel x:Name="StatusIconsPanel"
+                                    Orientation="Horizontal"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    Margin="7,4">
+                            <!-- Audio icon -->
+                            <Grid Width="15" Height="15" Margin="3">
+                                <Path x:Name="VolumeOnIcon"
+                                      Data="M3,9V15H7L12,20V4L7,9H3M16.5,12C16.5,10.23 15.48,8.71 14,7.97V16.02C15.48,15.29 16.5,13.77 16.5,12M14,3.23V5.29C16.89,6.15 19,8.83 19,12C19,15.17 16.89,17.85 14,18.71V20.77C18.01,19.86 21,16.28 21,12C21,7.72 18.01,4.14 14,3.23Z"
+                                      Fill="#F0FFFFFF"
+                                      Stretch="Uniform" />
+                                <Path x:Name="VolumeMuteIcon"
+                                      Visibility="Collapsed"
+                                      Data="M12,4L9.91,6.09L12,8.18M4.27,3L3,4.27L7.73,9H3V15H7L12,20V13.27L16.25,17.53C15.58,18.04 14.83,18.46 14,18.7V20.77C15.38,20.45 16.63,19.82 17.68,18.96L19.73,21L21,19.73L12,10.73M19,12C19,12.94 18.8,13.82 18.46,14.64L19.97,16.15C20.62,14.91 21,13.5 21,12C21,7.72 18,4.14 14,3.23V5.29C16.89,6.15 19,8.83 19,12M16.5,12C16.5,10.23 15.5,8.71 14,7.97V10.18L16.45,12.63C16.5,12.43 16.5,12.21 16.5,12Z"
+                                      Fill="#FFFCA5A5"
+                                      Stretch="Uniform" />
+                            </Grid>
+                            <!-- Network icon -->
+                            <Grid Width="15" Height="15" Margin="3">
+                                <Path x:Name="NetworkWifiIcon"
+                                      Data="M12,21L15.6,16.2C14.6,15.45 13.35,15 12,15C10.65,15 9.4,15.45 8.4,16.2L12,21M12,3C7.95,3 4.21,4.34 1.2,6.6L3,9C5.5,7.12 8.62,6 12,6C15.38,6 18.5,7.12 21,9L22.8,6.6C19.79,4.34 16.05,3 12,3M12,9C9.3,9 6.81,9.89 4.8,11.4L6.6,13.8C8.1,12.67 9.97,12 12,12C14.03,12 15.9,12.67 17.4,13.8L19.2,11.4C17.19,9.89 14.7,9 12,9Z"
+                                      Fill="#F0FFFFFF"
+                                      Stretch="Uniform" />
+                                <Path x:Name="NetworkEthernetIcon"
+                                      Visibility="Collapsed"
+                                      Data="M17,3H7C5.89,3 5,3.89 5,5V15C5,16.11 5.89,17 7,17H11V19H7V21H17V19H13V17H17C18.11,17 19,16.11 19,15V5C19,3.89 18.11,3 17,3M17,15H7V5H17V15Z"
+                                      Fill="#F0FFFFFF"
+                                      Stretch="Uniform" />
+                                <Path x:Name="NetworkOfflineIcon"
+                                      Visibility="Collapsed"
+                                      Data="M21,16V4H3V16H21M21,2A2,2 0 0,1 23,4V16A2,2 0 0,1 21,18H14V20H16V22H8V20H10V18H3C1.89,18 1,17.1 1,16V4C1,2.89 1.89,2 3,2H21M14.59,10L17,12.41L15.59,13.82L13.17,11.41L10.76,13.82L9.34,12.41L11.76,10L9.34,7.59L10.76,6.17L13.17,8.59L15.59,6.17L17,7.59L14.59,10Z"
+                                      Fill="#FFFCA5A5"
+                                      Stretch="Uniform" />
+                            </Grid>
+                            <!-- Battery badge (auto-hidden on desktops without battery) -->
+                            <StackPanel x:Name="BatteryBadge" Orientation="Horizontal" VerticalAlignment="Center" Margin="2,1" Visibility="Collapsed">
+                                <Border Width="16" Height="10" CornerRadius="2" BorderBrush="#E6FFFFFF" BorderThickness="1.2" Padding="1">
+                                    <Border x:Name="BatteryFillBar" Background="#FF86EFAC" HorizontalAlignment="Left" Width="10" CornerRadius="1" />
+                                </Border>
+                            </StackPanel>
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Clock & Date button (replace mode) -->
+                    <Button x:Name="ClockButton"
+                            Visibility="Collapsed"
+                            Click="OnClockClick"
+                            PreviewMouseLeftButtonDown="OnClockPreviewMouseLeftButtonDown"
+                            PreviewMouseLeftButtonUp="OnClockPreviewMouseLeftButtonUp"
+                            MouseEnter="OnClockButtonMouseEnter"
+                            MouseLeave="OnItemMouseLeave"
+                            Cursor="Hand"
+                            Margin="2,0"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Center">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="bg"
+                                        CornerRadius="9"
+                                        Background="Transparent"
+                                        Padding="0">
+                                    <ContentPresenter Content="{TemplateBinding Content}"
+                                                      HorizontalAlignment="Center"
+                                                      VerticalAlignment="Center" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="bg" Property="Background" Value="#2CFFFFFF" />
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="bg" Property="Opacity" Value="0.72" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <StackPanel x:Name="ClockContentPanel"
+                                    Orientation="Vertical"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    Margin="7,2">
+                            <TextBlock x:Name="ClockTimeText"
+                                       Text="12:00"
+                                       FontFamily="{StaticResource AppFont}"
+                                       FontSize="12.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="#F8FFFFFF"
+                                       HorizontalAlignment="Center"
+                                       TextAlignment="Center" />
+                            <TextBlock x:Name="ClockDateText"
+                                       Text="1/2"
+                                       FontFamily="{StaticResource AppFont}"
+                                       FontSize="10"
+                                       Foreground="#B8FFFFFF"
+                                       HorizontalAlignment="Center"
+                                       TextAlignment="Center"
+                                       Margin="0,-1,0,0" />
+                        </StackPanel>
+                    </Button>
+
                     <!-- Settings brushed-metallic rounded-square icon -->
                     <Button x:Name="SettingsButton"
                             Click="OnSettingsClick"
@@ -382,6 +678,43 @@
                                     </Trigger>
                                     <Trigger Property="IsPressed" Value="True">
                                         <Setter TargetName="bg" Property="Opacity" Value="0.72" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+
+                    <!-- Show Desktop narrow edge strip (replace mode) -->
+                    <Button x:Name="ShowDesktopButton"
+                            Visibility="Collapsed"
+                            Click="OnShowDesktopClick"
+                            MouseEnter="OnShowDesktopButtonMouseEnter"
+                            MouseLeave="OnItemMouseLeave"
+                            Cursor="Hand"
+                            Width="12"
+                            Height="{Binding DividerLength}"
+                            Margin="3,0,0,0"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Center">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="bg" CornerRadius="4" Background="Transparent" Padding="3">
+                                    <Border x:Name="ShowDesktopBar"
+                                            CornerRadius="1.5"
+                                            Background="#90FFFFFF"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Stretch"
+                                            Width="2.5" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="bg" Property="Background" Value="#2CFFFFFF" />
+                                        <Setter TargetName="ShowDesktopBar" Property="Background" Value="#FFFFFFFF" />
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="bg" Property="Opacity" Value="0.65" />
                                     </Trigger>
                                 </ControlTemplate.Triggers>
                             </ControlTemplate>

@@ -65,6 +65,8 @@ public partial class FolderPopupWindow : Window
         PositionNear(anchorRectDip, edge, monitorWorkAreaDip);
 
         Show();
+        UpdateLayout();
+        PositionNear(anchorRectDip, edge, monitorWorkAreaDip);
         Activate();
         PopupOpenChanged?.Invoke(true);
     }
