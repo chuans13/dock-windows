@@ -195,7 +195,7 @@
                     <Border Grid.Row="2" Background="#14FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1"
                             CornerRadius="8" Padding="10,7">
                         <Grid>
-                            <TextBlock x:Name="SidebarVersionText" Text="v1.1.0"
+                            <TextBlock x:Name="SidebarVersionText" Text="v1.2.0"
                                        FontFamily="{StaticResource AppFont}" FontSize="11"
                                        Foreground="{StaticResource GlassTextSecondary}" VerticalAlignment="Center" />
                             <TextBlock Text="实时预览"
@@ -661,7 +661,7 @@
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock Text="DockWindows" FontFamily="{StaticResource AppFont}" FontSize="15"
                                                        FontWeight="SemiBold" Foreground="{StaticResource GlassTextPrimary}" />
-                                            <TextBlock x:Name="CurrentVersionText" Text="当前版本：v1.1.0"
+                                            <TextBlock x:Name="CurrentVersionText" Text="当前版本：v1.2.0"
                                                        Style="{StaticResource RowDesc}" Margin="0,2,0,0" />
                                         </StackPanel>
                                     </StackPanel>

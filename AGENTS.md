@@ -28,16 +28,16 @@
 | `README.md` | 用户与开发者说明文档 |
 | `.github/workflows/release.yml` | 推送 `v*` 标签或手动触发的 Windows 自包含发布流水线 |
 | `src/DockWindows/App.xaml(.cs)` | 应用启动、单实例互斥、全局异常处理、服务编排、`--smoke-test` 入口 |
-| `src/DockWindows/DockWindows.csproj` | 主项目配置（当前 `<Version>1.1.0</Version>`、`InternalsVisibleTo`） |
+| `src/DockWindows/DockWindows.csproj` | 主项目配置（当前 `<Version>1.2.0</Version>`、`InternalsVisibleTo`） |
 | `src/DockWindows/app.manifest` | 应用清单（高 DPI / Windows 兼容性声明） |
 | `src/DockWindows/Assets/DockWindows.ico` | 多分辨率应用图标资产（16px–256px） |
 | `src/DockWindows/Themes/GlassStyles.xaml` | 全局毛玻璃控件样式与字体资源 |
-| `src/DockWindows/Models/` | `AppSettings`（当前 `settingsVersion = 5`）、`CatalogData`、`Category`、`DockItem` |
+| `src/DockWindows/Models/` | `AppSettings`（当前 `settingsVersion = 6`）、`CatalogData`、`Category`、`DockItem`、`RunningWindowInfo` |
 | `src/DockWindows/Native/NativeMethods.cs` | Win32 / DWM / Shell COM P/Invoke 声明与 `TryGetVisibleWindowRect`、`EnsureTopmostNoActivate` 等辅助方法 |
 | `src/DockWindows/Native/DwmGlassHelper.cs` | 毛玻璃（Clear / Blur / Acrylic）、Win10 直角与 `<1809` 亚克力降级、失焦不退化灰底的 `SetWindowCompositionAttribute` 封装 |
 | `src/DockWindows/Native/MonitorHelper.cs` | 多显示器 DPI v2 枚举与缓存失效、四边停靠计算、自动隐藏任务栏状态检测与非双重扣除避让 |
-| `src/DockWindows/Services/` | `AppLauncherService`、`AppScannerService`、`DesktopIconService`、`GlobalHotkeyService`、`IconExtractorService`、`OcclusionMonitorService`、`PinyinSearchService`、`PortableStorageService`、`RunningAppTracker`、`StartupRegistryService`、`StaThreadRunner`、`TrayIconService`、`UndoService`、`UpdateService` |
-| `src/DockWindows/Views/` | `DockWindow`、`LaunchpadWindow`、`SystemHubPopupWindow`、`FolderPopupWindow`、`DockTooltipWindow`、`SettingsWindow`、`BatchScanDialog`、`ItemEditDialog`、`TextPromptDialog`、`UpdateDialog` |
+| `src/DockWindows/Services/` | `AppLauncherService`、`AppScannerService`、`DesktopIconService`、`GlobalHotkeyService`、`IconExtractorService`、`OcclusionMonitorService`、`PinyinSearchService`、`PortableStorageService`、`RunningAppTracker`、`ShellTrayHostService`、`StartupRegistryService`、`StaThreadRunner`、`SystemStatusService`、`SystemTrayProxyService`、`TaskbarVisibilityService`、`TrayIconService`、`UndoService`、`UpdateService` |
+| `src/DockWindows/Views/` | `DockWindow`、`LaunchpadWindow`、`SystemHubPopupWindow`、`FolderPopupWindow`、`TrayOverflowPopupWindow`、`WindowPreviewPopupWindow`、`DockTooltipWindow`、`SettingsWindow`、`BatchScanDialog`、`ItemEditDialog`、`TextPromptDialog`、`UpdateDialog` |
 | `tests/DockWindows.Tests/Program.cs` | 零依赖自动化单元测试可执行入口（默认 CI 安全，本机专属扫描需 `--live-local`） |
 
 ---
@@ -77,13 +77,14 @@ dotnet run --project tests\DockWindows.Tests\DockWindows.Tests.csproj -c Debug -
 
 2. **便携数据与容错保护**
    - 运行期数据统一由 `PortableStorageService` 读写 `data/`（`catalog.json`、`settings.json`、`icons/`、`crash.log`）；只读安装目录自动回退 `%LOCALAPPDATA%\DockWindows\data`。
-   - 修改 `AppSettings` / `CatalogData` 结构时必须维护版本迁移（当前 `settingsVersion = 5`）并保留旧配置兼容测试。
+   - 修改 `AppSettings` / `CatalogData` 结构时必须维护版本迁移（当前 `settingsVersion = 6`）并保留旧配置兼容测试。
    - 遇到损坏 JSON 时必须保留 `.corrupt-*` 备份并优先从 `.bak` 恢复，绝不静默丢弃用户数据。
    - 打包发布与自动更新脚本必须**排除 / 严格保留 `data/` 目录**。
 
 3. **零注入与桌面/系统安全**
    - 绝不对游戏或其他外部进程做 DLL 注入、内存读写或 Hook。
    - 隐藏桌面图标仅切换 `SHELLDLL_DefView` 下的 `SysListView32` 显隐，**绝不隐藏壁纸层（兼容 Wallpaper Engine）**；启用 `RestoreDesktopIconsOnExit` 时，退出前必须恢复。
+   - **替代任务栏模式不变量**：仅用 Win32 `SW_HIDE` 隐藏目标显示器原生任务栏（零注入），支持退出、`SessionEnding`、崩溃、`Ctrl+Alt+Shift+T`、`--restore-taskbar` 多重恢复；定位 Explorer 的 `Shell_TrayWnd` 必须排除自身 PID；绝不对 `WM_COPYDATA` 收到的外部 `HICON` 调用 `DestroyIcon`；DWM 缩略图在隐藏/切换/关闭时必须严格调用 `DwmUnregisterThumbnail`；共存模式下保持 Phase 2 定时器关闭以维持零额外开销。
 
 4. **Dock 几何、毛玻璃与交互契约**
    - **尺寸锁定**：`DockBarSize` 直接固定栏高/栏宽；`DockIconScalePercent` 统一缩放所有内置按钮与固定应用图标；`DockDensity` 仅调整间距与两端留白，严禁改变栏厚；所有图标在交叉轴上严格居中（`--smoke-test` 的 `VerifyDockCentering` 会做像素断言）。
